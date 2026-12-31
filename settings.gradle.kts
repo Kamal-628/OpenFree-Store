@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "KamalStore"
+rootProject.name = "OpenFreeStore"
 include(":app")
