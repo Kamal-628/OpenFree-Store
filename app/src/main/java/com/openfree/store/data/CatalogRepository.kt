@@ -84,27 +84,59 @@ object CatalogRepository {
             val pkg = o.optString("packageName").trim()
             val repo = o.optString("repo").trim()
             if (name.isEmpty() || pkg.isEmpty() || repo.isEmpty()) return@mapNotNull null
+            val category = o.optString("category", "Tools").trim()
+            val license = o.optString("license", "Open source").trim()
+            val stars = o.optInt("stars", 0).coerceAtLeast(0)
+            val latestDownloads = o.optInt("latestDownloads", 0).coerceAtLeast(0)
+            val totalDownloads = o.optLong("totalDownloads", 0L).coerceAtLeast(0L)
+            val effectiveDl = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
             StoreApp(
                 name = name,
                 packageName = pkg,
                 repo = repo,
-                category = o.optString("category", "Tools").trim(),
+                category = category,
                 description = o.optString("description", "").trim(),
-                license = o.optString("license", "Open source").trim(),
+                license = license,
                 featured = o.optBoolean("featured", false),
                 color = o.optString("color", "#7C4DFF").trim(),
                 iconUrl = o.optString("iconUrl", "").trim(),
                 avatarUrl = o.optString("avatarUrl", "").trim(),
-                stars = o.optInt("stars", 0).coerceAtLeast(0),
-                latestDownloads = o.optInt("latestDownloads", 0).coerceAtLeast(0),
+                stars = stars,
+                latestDownloads = latestDownloads,
                 sourceType = o.optString("sourceType", "github").trim().ifBlank { "github" },
                 sourceUrl = o.optString("sourceUrl", "").trim(),
-                totalDownloads = o.optLong("totalDownloads", 0L).coerceAtLeast(0L),
-                statsFetchedAt = o.optString("statsFetchedAt", "").trim()
+                totalDownloads = totalDownloads,
+                statsFetchedAt = o.optString("statsFetchedAt", "").trim(),
+                precomputedMetaLine = "$category • $license",
+                precomputedStarsLabel = if (stars > 0) CatalogUtils.formatCount(stars) else "",
+                precomputedDownloadsLabel = if (effectiveDl > 0L) CatalogUtils.formatCountLong(effectiveDl) else "",
+                precomputedMonogram = name.take(1).uppercase()
             )
         }
     } catch (_: Exception) {
         emptyList()
+    }
+
+    /** Scan installed catalog apps with a single PackageManager Binder call (instead of 1,295 calls!). */
+    fun scanInstalledCatalogPackages(context: Context, catalog: List<StoreApp>): Map<String, String> {
+        val catalogPkgs = catalog.map { it.packageName }.toSet()
+        val result = HashMap<String, String>()
+        try {
+            val installed = context.packageManager.getInstalledPackages(0)
+            installed.forEach { info ->
+                val pkg = info.packageName
+                if (pkg in catalogPkgs) {
+                    result[pkg] = info.versionName ?: ""
+                }
+            }
+        } catch (_: Exception) {
+            // Fallback per-app only if getInstalledPackages fails unexpectedly
+            catalog.forEach { app ->
+                installedVersion(context, app.packageName)?.let { result[app.packageName] = it }
+            }
+        }
+        AppIconLoader.setInstalledPackages(result.keys, catalog.map { it.packageName })
+        return result
     }
 
     fun installedVersion(context: Context, pkg: String): String? = try {

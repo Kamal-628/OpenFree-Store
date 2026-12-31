@@ -119,14 +119,15 @@ fun OpenFreeApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val animationsEnabled = rememberAnimationsEnabled()
 
-    val apps = remember { CatalogRepository.loadCatalog(context) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.0" }
+    var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var catalogLoaded by remember { mutableStateOf(false) }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.1" }
     val appVersionCode = remember {
         try {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             PackageInfoCompat.getLongVersionCode(info).toInt()
         } catch (_: Exception) {
-            5
+            6
         }
     }
 
@@ -160,16 +161,8 @@ fun OpenFreeApp(
     var updateHistory by remember { mutableStateOf(CatalogRepository.loadUpdateHistory(context)) }
     var refreshKey by remember { mutableIntStateOf(0) }
 
-    var installedMap by remember {
-        mutableStateOf(
-            apps.mapNotNull { app ->
-                CatalogRepository.installedVersion(context, app.packageName)?.let { app.packageName to it }
-            }.toMap()
-        )
-    }
-    var cachedApksMap by remember {
-        mutableStateOf(DownloadInstaller.reconcileCachedApks(context, installedMap))
-    }
+    var installedMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var cachedApksMap by remember { mutableStateOf<Map<String, com.openfree.store.model.CachedApkInfo>>(emptyMap()) }
     var downloadStates by remember { mutableStateOf<Map<String, DownloadState>>(emptyMap()) }
     var canInstallPackages by remember {
         mutableStateOf(context.packageManager.canRequestPackageInstalls())
@@ -182,19 +175,46 @@ fun OpenFreeApp(
     var checkingSelfUpdate by remember { mutableStateOf(false) }
     var selfUpdateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
 
+    // Initial catalog load + single-IPC installed-package scan off the main thread
+    LaunchedEffect(Unit) {
+        thread(name = "openfree-startup-load") {
+            val loaded = CatalogRepository.loadCatalog(context)
+            val scanned = CatalogRepository.scanInstalledCatalogPackages(context, loaded)
+            val cached = DownloadInstaller.reconcileCachedApks(context, scanned)
+            mainHandler.post {
+                apps = loaded
+                installedMap = scanned
+                cachedApksMap = cached
+                catalogLoaded = true
+            }
+        }
+    }
+
     fun refreshCachedApks() {
-        cachedApksMap = DownloadInstaller.reconcileCachedApks(context, installedMap)
+        val snapshotInstalled = installedMap
+        thread(name = "openfree-apk-reconcile") {
+            val reconciled = DownloadInstaller.reconcileCachedApks(context, snapshotInstalled)
+            mainHandler.post {
+                cachedApksMap = reconciled
+            }
+        }
     }
 
     fun refreshLocalState() {
-        AppIconLoader.clearMemoryCache()
-        val freshInstalled = apps.mapNotNull { app ->
-            CatalogRepository.installedVersion(context, app.packageName)?.let { app.packageName to it }
-        }.toMap()
-        installedMap = freshInstalled
-        cachedApksMap = DownloadInstaller.reconcileCachedApks(context, freshInstalled)
-        canInstallPackages = context.packageManager.canRequestPackageInstalls()
-        refreshKey++
+        val snapshotApps = apps
+        if (snapshotApps.isEmpty()) return
+        thread(name = "openfree-resume-scan") {
+            val freshInstalled = CatalogRepository.scanInstalledCatalogPackages(context, snapshotApps)
+            val freshCached = DownloadInstaller.reconcileCachedApks(context, freshInstalled)
+            val canInstall = context.packageManager.canRequestPackageInstalls()
+            mainHandler.post {
+                val changed = freshInstalled != installedMap || freshCached != cachedApksMap || canInstall != canInstallPackages
+                installedMap = freshInstalled
+                cachedApksMap = freshCached
+                canInstallPackages = canInstall
+                if (changed) refreshKey++
+            }
+        }
     }
 
     fun openAppDetail(app: StoreApp) {
@@ -589,6 +609,7 @@ fun OpenFreeApp(
                         when (currentTab) {
                             Tab.Home -> HomeScreen(
                                 apps = apps,
+                                catalogLoaded = catalogLoaded,
                                 installedMap = installedMap,
                                 cachedApksMap = cachedApksMap,
                                 downloadStates = downloadStates,

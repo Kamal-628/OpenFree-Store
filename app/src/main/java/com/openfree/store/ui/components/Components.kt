@@ -43,10 +43,27 @@ import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.StoreApp
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 
-fun appBrandColor(app: StoreApp, fallback: Color): Color = try {
-    Color(android.graphics.Color.parseColor(app.color))
-} catch (_: Exception) {
-    fallback
+private val brandColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
+private val RowShape = RoundedCornerShape(20.dp)
+private val BadgeShape = RoundedCornerShape(8.dp)
+private val ActionShape = RoundedCornerShape(12.dp)
+private val IconBoxShapeCache = java.util.concurrent.ConcurrentHashMap<Int, RoundedCornerShape>()
+
+private fun cachedIconShape(cornerRadius: Dp): RoundedCornerShape {
+    val key = (cornerRadius.value * 10f).toInt()
+    return IconBoxShapeCache.getOrPut(key) { RoundedCornerShape(cornerRadius) }
+}
+
+fun appBrandColor(app: StoreApp, fallback: Color): Color {
+    val hex = app.color
+    if (hex.isEmpty()) return fallback
+    return brandColorCache.getOrPut(hex) {
+        try {
+            Color(android.graphics.Color.parseColor(hex))
+        } catch (_: Exception) {
+            fallback
+        }
+    }
 }
 
 fun categoryIcon(category: String): ImageVector = when (category.lowercase()) {
@@ -97,72 +114,54 @@ fun AppIcon(
     val context = LocalContext.current
     val colors = LocalOpenFreeColors.current
     val base = appBrandColor(app, colors.accent)
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = cachedIconShape(cornerRadius)
 
-    var bitmap by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
-        mutableStateOf(AppIconLoader.getCachedBitmap(context, app, sizePx = 192)?.asImageBitmap())
-    }
-    var loadingRemote by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
-        mutableStateOf(bitmap == null && (app.iconUrl.isNotBlank() || app.avatarUrl.isNotBlank()))
+    var bitmap by remember(app.packageName, refreshKey) {
+        mutableStateOf(AppIconLoader.getCachedBitmap(context, app, sizePx = 160)?.asImageBitmap())
     }
 
-    LaunchedEffect(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
+    // Cancel off-screen loads immediately during fast flings; no per-row shimmer loop!
+    DisposableEffect(app.packageName, refreshKey) {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         if (bitmap == null) {
-            AppIconLoader.loadRemoteIconAsync(context, app) { loaded ->
-                val img = loaded?.asImageBitmap()
-                sharedMainHandler.post {
-                    if (img != null) bitmap = img
-                    loadingRemote = false
+            AppIconLoader.loadRemoteIconAsync(context, app, cancelled) { loaded ->
+                if (!cancelled.get() && loaded != null) {
+                    val img = loaded.asImageBitmap()
+                    sharedMainHandler.post {
+                        if (!cancelled.get()) bitmap = img
+                    }
                 }
             }
         }
+        onDispose { cancelled.set(true) }
     }
 
     val currentBmp = bitmap
-    val animationsOn = rememberAnimationsEnabled()
-    val iconAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (currentBmp != null) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(if (animationsOn) 240 else 0),
-        label = "iconFade"
-    )
     if (currentBmp != null) {
-        Box(
+        Image(
+            bitmap = currentBmp,
+            contentDescription = "${app.name} icon",
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .size(size)
                 .clip(shape)
                 .background(if (colors.isDark) Color(0xFF1F1F30) else Color(0xFFFFFFFF))
-                .border(0.75.dp, colors.cardBorder, shape),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                bitmap = currentBmp,
-                contentDescription = "${app.name} icon",
-                contentScale = ContentScale.Fit,
-                alpha = iconAlpha,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    } else if (loadingRemote) {
-        ShimmerBox(modifier = Modifier.size(size), cornerRadius = cornerRadius)
-    } else {
-        val secondary = Color(
-            red = (base.red * 0.45f + colors.accentTeal.red * 0.55f).coerceIn(0f, 1f),
-            green = (base.green * 0.45f + colors.accentTeal.green * 0.55f).coerceIn(0f, 1f),
-            blue = (base.blue * 0.45f + colors.accentTeal.blue * 0.55f).coerceIn(0f, 1f)
+                .border(0.75.dp, colors.cardBorder, shape)
         )
+    } else {
+        // Static zero-allocation monogram placeholder (no infinite shimmer during scroll!)
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(Brush.linearGradient(listOf(base, secondary)))
-                .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape),
+                .background(base)
+                .border(0.75.dp, Color.White.copy(alpha = 0.14f), shape),
             contentAlignment = Alignment.Center
         ) {
-            val fontSize = (size.value * 0.46f).sp
             Text(
-                text = app.name.take(1).uppercase(),
+                text = app.monogram,
                 color = if (base.luminance() > 0.72f) Color(0xFF12121E) else Color.White,
-                fontSize = fontSize,
+                fontSize = (size.value * 0.44f).sp,
                 fontWeight = FontWeight.ExtraBold
             )
         }
@@ -201,17 +200,14 @@ fun AppRow(
         mode == InstallActionMode.InstallCachedUpdate ||
         mode == InstallActionMode.InstallCachedOrUpdate
 
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(20.dp),
+        shape = RowShape,
         color = colors.surface,
         border = BorderStroke(1.dp, if (isHighlighted) colors.accentTeal.copy(alpha = 0.6f) else colors.cardBorder),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
-            .pressScale(interactionSource, pressedScale = 0.985f)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -259,7 +255,7 @@ fun AppRow(
                             .background(catTint)
                     )
                     Text(
-                        text = "${app.category} • ${app.license}",
+                        text = app.metaLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -270,7 +266,9 @@ fun AppRow(
                     Spacer(Modifier.height(2.dp))
                     AppStatsRow(
                         stars = app.stars,
-                        downloads = app.effectiveDownloads
+                        downloads = app.effectiveDownloads,
+                        starsLabel = app.precomputedStarsLabel,
+                        downloadsLabel = app.precomputedDownloadsLabel
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -341,16 +339,23 @@ fun AppRow(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                AnimatedHeartButton(
-                    isFavorite = isFavorite,
-                    label = if (isFavorite) "Remove ${app.name} from saved" else "Save ${app.name}",
-                    onClick = onToggleFavorite
-                )
+                // Lightweight IconButton in scrolling rows (AnimatedHeartButton stays on DetailScreen)
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Remove ${app.name} from saved" else "Save ${app.name}",
+                        tint = if (isFavorite) Color(0xFFFF5C8A) else colors.textMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 if (isDownloading) {
                     OutlinedButton(
                         onClick = { onCancelDownload?.invoke() ?: onClick() },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ActionShape,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         border = BorderStroke(1.dp, colors.accentTeal.copy(alpha = 0.55f)),
                         modifier = Modifier.heightIn(min = 36.dp)
@@ -398,7 +403,7 @@ fun AppRow(
                     }
                     Button(
                         onClick = onPrimaryAction,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ActionShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = actionBg, contentColor = actionFg),
                         border = if (mode == InstallActionMode.OpenInstalled) BorderStroke(1.dp, colors.cardBorder) else null,
@@ -421,7 +426,7 @@ fun PillBadge(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(BadgeShape)
             .background(containerColor)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
@@ -445,7 +450,9 @@ fun AppStatsRow(
     fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
     textColor: Color = LocalOpenFreeColors.current.textMuted,
     starTint: Color = LocalOpenFreeColors.current.star,
-    downloadTint: Color = LocalOpenFreeColors.current.accentTeal
+    downloadTint: Color = LocalOpenFreeColors.current.accentTeal,
+    starsLabel: String = "",
+    downloadsLabel: String = ""
 ) {
     if (stars <= 0 && downloads <= 0L) return
     Row(
@@ -463,7 +470,7 @@ fun AppStatsRow(
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
-                    text = CatalogUtils.formatCount(stars),
+                    text = starsLabel.ifEmpty { CatalogUtils.formatCount(stars) },
                     fontSize = fontSize,
                     fontWeight = FontWeight.Medium,
                     color = textColor,
@@ -481,7 +488,7 @@ fun AppStatsRow(
                 )
                 Spacer(Modifier.width(2.dp))
                 Text(
-                    text = CatalogUtils.formatCountLong(downloads),
+                    text = downloadsLabel.ifEmpty { CatalogUtils.formatCountLong(downloads) },
                     fontSize = fontSize,
                     fontWeight = FontWeight.Medium,
                     color = textColor,

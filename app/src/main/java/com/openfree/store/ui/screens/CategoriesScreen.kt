@@ -52,11 +52,35 @@ fun CategoriesScreen(
         )
     }
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var visibleCount by remember(selectedCategory) {
+        mutableIntStateOf(com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+    }
+    val pagedApps = remember(shownApps, visibleCount) {
+        com.openfree.store.data.CatalogUtils.paginateWindow(shownApps, visibleCount)
+    }
+    val hasMore = pagedApps.size < shownApps.size
+
+    LaunchedEffect(listState, shownApps.size, visibleCount) {
+        if (visibleCount >= shownApps.size) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= info.totalItemsCount - 10
+        }.collect { nearEnd ->
+            if (nearEnd && visibleCount < shownApps.size) {
+                visibleCount = (visibleCount + com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+                    .coerceAtMost(shownApps.size)
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
     ) {
-        item {
+        item(key = "cat_title", contentType = "header") {
             SectionTitle(
                 text = "Categories",
                 subtitle = "${categories.size} curated categories • ${apps.size} apps"
@@ -64,7 +88,7 @@ fun CategoriesScreen(
         }
 
         // Responsive 2-column grid rendered directly inside the unified LazyColumn (no nested fixed height)
-        items(rows, key = { it.joinToString("|") }) { pair ->
+        items(rows, key = { it.joinToString("|") }, contentType = { "cat_row" }) { pair ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -76,19 +100,15 @@ fun CategoriesScreen(
                     val installedCount = installedByCat[cat] ?: 0
                     val isSelected = selectedCategory == cat
                     val tint = categoryColor(cat, colors.accent)
-                    val catInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Surface(
                         onClick = { selectedCategory = cat },
-                        interactionSource = catInteraction,
                         shape = RoundedCornerShape(20.dp),
                         color = if (isSelected) tint else colors.surface,
                         border = BorderStroke(
                             width = if (isSelected) 1.5.dp else 1.dp,
                             color = if (isSelected) tint else colors.cardBorder
                         ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .pressScale(catInteraction, pressedScale = 0.96f)
+                        modifier = Modifier.weight(1f)
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -136,19 +156,14 @@ fun CategoriesScreen(
         }
 
         if (selectedCategory.isNotBlank()) {
-            item {
+            item(key = "cat_selected_header", contentType = "header") {
                 Spacer(Modifier.height(10.dp))
-                androidx.compose.animation.AnimatedContent(
-                    targetState = selectedCategory to shownApps.size,
-                    label = "categoryHeader"
-                ) { (cat, size) ->
-                    SectionTitle(
-                        text = cat,
-                        subtitle = "$size open-source ${if (size == 1) "app" else "apps"}"
-                    )
-                }
+                SectionTitle(
+                    text = selectedCategory,
+                    subtitle = "${shownApps.size} open-source ${if (shownApps.size == 1) "app" else "apps"}"
+                )
             }
-            items(shownApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
+            items(pagedApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
                 val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app)?.tag
                 AppRow(
@@ -163,9 +178,27 @@ fun CategoriesScreen(
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
                     onCancelDownload = { onCancelDownload(app.packageName) },
-                    onPrimaryAction = { onPrimaryAction(app) },
-                    modifier = Modifier.animateItem()
+                    onPrimaryAction = { onPrimaryAction(app) }
                 )
+            }
+            if (hasMore) {
+                item(key = "cat_load_more", contentType = "footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                visibleCount = (visibleCount + com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+                                    .coerceAtMost(shownApps.size)
+                            }
+                        ) {
+                            Text("Show more (${shownApps.size - pagedApps.size} remaining)")
+                        }
+                    }
+                }
             }
         }
     }

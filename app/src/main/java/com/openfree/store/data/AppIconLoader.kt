@@ -12,41 +12,78 @@ import com.openfree.store.model.StoreApp
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Multi-level app icon loader with bounded LRU memory cache + persistent disk cache:
+ * Scroll-tuned multi-level app icon loader:
  * 1. Own launcher icon for OpenFree Store itself
- * 2. Installed app launcher icon via PackageManager (safe intrinsic-dimension handling)
- * 3. Verified remote app icon (`iconUrl` from catalog.json)
- * 4. Verified GitHub owner avatar fallback (`avatarUrl` or github.com/<owner>.png)
- * 5. Returns null so UI draws the polished monogram tile (never blank or broken)
+ * 2. Installed app launcher icon via PackageManager (negative-cached so non-installed apps NEVER trigger Binder IPC on scroll)
+ * 3. Memory LRU cache (16 MB bounded) decoded down to display resolution (<=160px)
+ * 4. Disk cache with in-memory file index (zero redundant File.exists() calls on scroll)
+ * 5. Cancellable network requests so off-screen rows flung past during fast scroll don't waste bandwidth or decode CPU
  */
 object AppIconLoader {
     private const val DISK_CACHE_DIR = "app_icons"
-    private const val MAX_MEM_BYTES = 20 * 1024 * 1024 // 20 MB bounded cache scales cleanly to 1,000+ apps
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 12_000
+    private const val MAX_MEM_BYTES = 16 * 1024 * 1024 // 16 MB (~160px ARGB_8888 = ~100 KB each => ~160+ icons hot in RAM)
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 10_000
     private const val MIN_VALID_IMAGE_BYTES = 100
-    private const val MAX_ICON_PX = 256
+    private const val MAX_ICON_PX = 160 // Crisp for 54dp at 3x density (162px) without decoding 512px-1024px bitmaps
 
     private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEM_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             value.allocationByteCount.coerceAtLeast(1024)
     }
     private val failedUrls = ConcurrentHashMap.newKeySet<String>()
-    private val inFlightCallbacks = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
-    private val executor = Executors.newFixedThreadPool(6)
+    private val notInstalledPackages = ConcurrentHashMap.newKeySet<String>()
+    private val diskKeyIndex = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var diskIndexInitialized = false
+    private val keyCache = ConcurrentHashMap<String, String>()
+    private val inFlightCallbacks = ConcurrentHashMap<String, MutableList<Pair<AtomicBoolean, (Bitmap?) -> Unit>>>()
+    private val executor = Executors.newFixedThreadPool(4)
 
-    private fun hashKey(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.take(16).joinToString("") { "%02x".format(it) }
+    /** Fast deterministic 64-bit hex filename hash (avoids MessageDigest + String.format allocations per scroll). */
+    private fun hashKey(value: String): String = keyCache.getOrPut(value) {
+        var h1 = -0x340d631b7bdddcdbL
+        var h2 = 0x100000001b3L
+        for (i in value.indices) {
+            val c = value[i].code.toLong()
+            h1 = (h1 xor c) * 0x100000001b3L
+            h2 = (h2 xor (c * 31L + i)) * -0x340d631b7bdddcdbL
+        }
+        java.lang.Long.toHexString(h1) + java.lang.Long.toHexString(h2)
     }
 
     private fun cacheDir(context: Context): File =
         File(context.applicationContext.cacheDir, DISK_CACHE_DIR).apply { if (!exists()) mkdirs() }
+
+    private fun ensureDiskIndex(context: Context) {
+        if (diskIndexInitialized) return
+        synchronized(diskKeyIndex) {
+            if (diskIndexInitialized) return
+            try {
+                val dir = cacheDir(context)
+                dir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.length() >= MIN_VALID_IMAGE_BYTES && f.name.endsWith(".img")) {
+                        diskKeyIndex.add(f.name.removeSuffix(".img"))
+                    }
+                }
+            } catch (_: Exception) {
+                // Non-fatal
+            }
+            diskIndexInitialized = true
+        }
+    }
+
+    /** Seed the set of known non-installed packages after background package scan to eliminate scroll-time IPC. */
+    fun setInstalledPackages(installed: Set<String>, catalogPackages: List<String>) {
+        notInstalledPackages.clear()
+        catalogPackages.forEach { pkg ->
+            if (pkg !in installed) notInstalledPackages.add(pkg)
+        }
+    }
 
     private fun drawableToSafeBitmap(drawable: Drawable, targetPx: Int): Bitmap? {
         val size = targetPx.coerceIn(48, MAX_ICON_PX)
@@ -54,7 +91,7 @@ object AppIconLoader {
             if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
                 val bmp = drawable.bitmap
                 if (bmp.width > 0 && bmp.height > 0) {
-                    return if (bmp.width > size * 2 || bmp.height > size * 2) {
+                    return if (bmp.width > size || bmp.height > size) {
                         Bitmap.createScaledBitmap(bmp, size, size, true)
                     } else {
                         bmp
@@ -73,14 +110,15 @@ object AppIconLoader {
         }
     }
 
-    /** Synchronously read an already-cached icon (self, installed, or memory cache). */
-    fun getCachedBitmap(context: Context, app: StoreApp, sizePx: Int = 144): Bitmap? {
+    /** Synchronously read an already-cached icon (self, installed, or memory LRU cache). Never touches disk or network. */
+    fun getCachedBitmap(context: Context, app: StoreApp, sizePx: Int = MAX_ICON_PX): Bitmap? {
+        val clampedPx = sizePx.coerceIn(48, MAX_ICON_PX)
         // 1. Self launcher icon
         if (app.packageName == context.packageName) {
             val selfKey = "self:${app.packageName}"
             memoryCache.get(selfKey)?.let { return it }
             val selfBmp = try {
-                context.getDrawable(R.mipmap.ic_launcher)?.let { drawableToSafeBitmap(it, sizePx) }
+                context.getDrawable(R.mipmap.ic_launcher)?.let { drawableToSafeBitmap(it, clampedPx) }
             } catch (_: Exception) {
                 null
             }
@@ -88,51 +126,56 @@ object AppIconLoader {
             return selfBmp
         }
 
-        // 2. Installed launcher icon (checked safely via PackageManager)
-        val installedKey = "installed:${app.packageName}"
-        memoryCache.get(installedKey)?.let { return it }
-        try {
-            val d = context.packageManager.getApplicationIcon(app.packageName)
-            val bmp = drawableToSafeBitmap(d, sizePx)
-            if (bmp != null) {
-                memoryCache.put(installedKey, bmp)
-                return bmp
+        // 2. Installed launcher icon (skipped instantaneously if known NOT installed!)
+        if (app.packageName !in notInstalledPackages) {
+            val installedKey = "installed:${app.packageName}"
+            memoryCache.get(installedKey)?.let { return it }
+            try {
+                val d = context.packageManager.getApplicationIcon(app.packageName)
+                val bmp = drawableToSafeBitmap(d, clampedPx)
+                if (bmp != null) {
+                    memoryCache.put(installedKey, bmp)
+                    return bmp
+                }
+            } catch (_: Exception) {
+                notInstalledPackages.add(app.packageName)
             }
-        } catch (_: Exception) {
-            // App not installed; continue to remote icon cache
         }
 
-        // 3. Memory cache for primary or avatar remote URL
-        candidateUrls(app).forEach { url ->
-            memoryCache.get(url)?.let { return it }
+        // 3. Memory cache lookup (zero allocation path)
+        val primary = app.iconUrl
+        if (primary.isNotEmpty()) {
+            memoryCache.get(primary)?.let { return it }
+        }
+        val avatar = app.avatarUrl
+        if (avatar.isNotEmpty()) {
+            memoryCache.get(avatar)?.let { return it }
         }
         return null
     }
 
-    private fun candidateUrls(app: StoreApp): List<String> = buildList {
+    private fun candidateUrls(app: StoreApp): List<String> = buildList(2) {
         val primary = app.iconUrl.trim()
         if (primary.startsWith("https://") || primary.startsWith("http://")) add(primary)
         val avatar = app.avatarUrl.trim()
         if ((avatar.startsWith("https://") || avatar.startsWith("http://")) && avatar != primary) {
             add(avatar)
-        } else {
+        } else if (isEmpty()) {
             val owner = app.repo.substringBefore('/').trim()
-            if (owner.isNotBlank()) {
-                val ghFallback = "https://github.com/$owner.png?size=160"
-                if (ghFallback != primary) add(ghFallback)
-            }
+            if (owner.isNotBlank()) add("https://github.com/$owner.png?size=160")
         }
     }
 
-    /** Load icon asynchronously (disk cache -> network with redirects, dedup & fallback chain). */
+    /** Load icon asynchronously with cancellation token so fast-scrolling off-screen rows skip unnecessary work. */
     fun loadRemoteIconAsync(
         context: Context,
         app: StoreApp,
+        cancelled: AtomicBoolean = AtomicBoolean(false),
         onLoaded: (Bitmap?) -> Unit
     ) {
         val appContext = context.applicationContext
         val urls = candidateUrls(app)
-        if (urls.isEmpty()) {
+        if (urls.isEmpty() || cancelled.get()) {
             onLoaded(null)
             return
         }
@@ -141,15 +184,25 @@ object AppIconLoader {
         synchronized(inFlightCallbacks) {
             val existing = inFlightCallbacks[key]
             if (existing != null) {
-                existing.add(onLoaded)
+                existing.add(cancelled to onLoaded)
             } else {
-                inFlightCallbacks[key] = mutableListOf(onLoaded)
+                inFlightCallbacks[key] = mutableListOf(cancelled to onLoaded)
                 shouldStart = true
             }
         }
         if (!shouldStart) return
 
         executor.execute {
+            ensureDiskIndex(appContext)
+            // Skip work immediately if every subscriber already scrolled off-screen
+            val stillWanted = synchronized(inFlightCallbacks) {
+                inFlightCallbacks[key]?.any { !it.first.get() } ?: false
+            }
+            if (!stillWanted) {
+                synchronized(inFlightCallbacks) { inFlightCallbacks.remove(key) }
+                return@execute
+            }
+
             var resolved: Bitmap? = null
             for (url in urls) {
                 val cached = memoryCache.get(url)
@@ -157,14 +210,19 @@ object AppIconLoader {
                     resolved = cached
                     break
                 }
-                val diskBmp = readFromDisk(appContext, url)
-                if (diskBmp != null) {
-                    memoryCache.put(url, diskBmp)
-                    resolved = diskBmp
-                    break
+                val hKey = hashKey(url)
+                if (hKey in diskKeyIndex) {
+                    val diskBmp = readFromDisk(appContext, hKey)
+                    if (diskBmp != null) {
+                        memoryCache.put(url, diskBmp)
+                        resolved = diskBmp
+                        break
+                    } else {
+                        diskKeyIndex.remove(hKey)
+                    }
                 }
                 if (url in failedUrls) continue
-                val fetched = downloadAndCache(appContext, url)
+                val fetched = downloadAndCache(appContext, url, hKey)
                 if (fetched != null) {
                     memoryCache.put(url, fetched)
                     resolved = fetched
@@ -176,21 +234,23 @@ object AppIconLoader {
             val callbacks = synchronized(inFlightCallbacks) {
                 inFlightCallbacks.remove(key) ?: emptyList()
             }
-            callbacks.forEach { cb -> cb(resolved) }
+            callbacks.forEach { (isCancelled, cb) ->
+                if (!isCancelled.get()) cb(resolved)
+            }
         }
     }
 
-    private fun readFromDisk(context: Context, url: String): Bitmap? {
+    private fun readFromDisk(context: Context, hKey: String): Bitmap? {
         return try {
-            val file = File(cacheDir(context), "${hashKey(url)}.img")
+            val file = File(cacheDir(context), "$hKey.img")
             if (!file.exists() || file.length() < MIN_VALID_IMAGE_BYTES) return null
-            decodeDownsampled(file.readBytes())
+            decodeDownsampled(file.readBytes(), MAX_ICON_PX)
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun downloadAndCache(context: Context, urlString: String): Bitmap? {
+    private fun downloadAndCache(context: Context, urlString: String, hKey: String): Bitmap? {
         var currentUrl = urlString
         var redirects = 0
         while (redirects <= 4) {
@@ -198,7 +258,7 @@ object AppIconLoader {
                 (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "OpenFree-Store/1.4 (Android)")
+                    setRequestProperty("User-Agent", "OpenFree-Store/1.4.1 (Android)")
                     setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/*;q=0.8")
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
@@ -219,10 +279,11 @@ object AppIconLoader {
                 if (contentType.isNotBlank() && !contentType.startsWith("image/")) return null
                 val bytes = conn.inputStream.use { it.readBytes() }
                 if (bytes.size < MIN_VALID_IMAGE_BYTES) return null
-                val bitmap = decodeDownsampled(bytes) ?: return null
+                val bitmap = decodeDownsampled(bytes, MAX_ICON_PX) ?: return null
                 try {
-                    val file = File(cacheDir(context), "${hashKey(urlString)}.img")
+                    val file = File(cacheDir(context), "$hKey.img")
                     file.writeBytes(bytes)
+                    diskKeyIndex.add(hKey)
                 } catch (_: Exception) {
                     // Non-fatal: still return decoded bitmap from memory
                 }
@@ -236,17 +297,30 @@ object AppIconLoader {
         return null
     }
 
-    private fun decodeDownsampled(bytes: ByteArray): Bitmap? {
+    private fun decodeDownsampled(bytes: ByteArray, targetPx: Int): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while (bounds.outWidth / sample > MAX_ICON_PX * 2 || bounds.outHeight / sample > MAX_ICON_PX * 2) {
+            while (bounds.outWidth / (sample * 2) >= targetPx && bounds.outHeight / (sample * 2) >= targetPx) {
                 sample *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+            if (raw.width > targetPx * 2 || raw.height > targetPx * 2) {
+                val scale = targetPx.toFloat() / maxOf(raw.width, raw.height).toFloat()
+                val nw = (raw.width * scale).toInt().coerceAtLeast(1)
+                val nh = (raw.height * scale).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(raw, nw, nh, true)
+                if (scaled !== raw) raw.recycle()
+                scaled
+            } else {
+                raw
+            }
         } catch (_: Exception) {
             null
         }
@@ -255,6 +329,7 @@ object AppIconLoader {
     fun clearMemoryCache() {
         memoryCache.evictAll()
         failedUrls.clear()
+        notInstalledPackages.clear()
     }
 
     fun diskCacheSizeBytes(context: Context): Long {
@@ -265,6 +340,7 @@ object AppIconLoader {
 
     fun clearDiskCache(context: Context): Int {
         clearMemoryCache()
+        diskKeyIndex.clear()
         val dir = File(context.applicationContext.cacheDir, DISK_CACHE_DIR)
         if (!dir.exists()) return 0
         var count = 0

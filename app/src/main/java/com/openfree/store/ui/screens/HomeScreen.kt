@@ -39,10 +39,17 @@ import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 
-private fun parseHex(hex: String, fallback: Color): Color = try {
-    Color(android.graphics.Color.parseColor(hex))
-} catch (_: Exception) {
-    fallback
+private val collectionColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
+
+private fun parseHex(hex: String, fallback: Color): Color {
+    if (hex.isEmpty()) return fallback
+    return collectionColorCache.getOrPut(hex) {
+        try {
+            Color(android.graphics.Color.parseColor(hex))
+        } catch (_: Exception) {
+            fallback
+        }
+    }
 }
 
 @Composable
@@ -66,18 +73,18 @@ fun HomeScreen(
     onOpenUpdates: () -> Unit,
     onCancelDownload: (String) -> Unit,
     onApp: (StoreApp) -> Unit,
-    onPrimaryAction: (StoreApp) -> Unit
+    onPrimaryAction: (StoreApp) -> Unit,
+    catalogLoaded: Boolean = true
 ) {
     val colors = LocalOpenFreeColors.current
     val baseCategories = remember(apps) { apps.map { it.category }.distinct().sorted() }
     val collections = remember { CatalogUtils.curatedCollections }
-    val collectionCounts = remember(apps, collections) {
-        val byPkg = apps.associateBy { it.packageName }
-        collections.associate { col -> col.id to col.packageNames.count { it in byPkg } }
+    val appsByPkg = remember(apps) { apps.associateBy { it.packageName } }
+    val collectionCounts = remember(appsByPkg, collections) {
+        collections.associate { col -> col.id to col.packageNames.count { it in appsByPkg } }
     }
-    val collectionStars = remember(apps, collections) {
-        val byPkg = apps.associateBy { it.packageName }
-        collections.associate { col -> col.id to col.packageNames.sumOf { byPkg[it]?.stars ?: 0 } }
+    val collectionStars = remember(appsByPkg, collections) {
+        collections.associate { col -> col.id to col.packageNames.sumOf { appsByPkg[it]?.stars ?: 0 } }
     }
     var activeCollection by remember { mutableStateOf<CuratedCollection?>(null) }
 
@@ -108,24 +115,47 @@ fun HomeScreen(
         CatalogUtils.sortApps(base, sort)
     }
 
+    // Windowed pagination keeps LazyColumn light on 1,295-app catalog while keeping true counts/search/sort
+    var visibleCount by remember(effectiveCategory, activeCollection, sort) {
+        mutableIntStateOf(CatalogUtils.CATALOG_PAGE_SIZE)
+    }
+    val pagedApps = remember(filtered, visibleCount) {
+        CatalogUtils.paginateWindow(filtered, visibleCount)
+    }
+    val hasMore = pagedApps.size < filtered.size
+
     val featured = remember(apps) {
         apps.filter { it.featured }.sortedByDescending { it.stars }.take(12)
     }
-    val recentApps = remember(apps, recentlyViewed) {
+    val recentApps = remember(appsByPkg, recentlyViewed) {
         if (recentlyViewed.isEmpty()) emptyList()
-        else {
-            val byPkg = apps.associateBy { it.packageName }
-            recentlyViewed.mapNotNull { byPkg[it] }
-        }
+        else recentlyViewed.mapNotNull { appsByPkg[it] }
     }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val isScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+
+    LaunchedEffect(listState, filtered.size, visibleCount) {
+        if (visibleCount >= filtered.size) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= info.totalItemsCount - 10
+        }.collect { nearEnd ->
+            if (nearEnd && visibleCount < filtered.size) {
+                visibleCount = (visibleCount + CatalogUtils.CATALOG_PAGE_SIZE).coerceAtMost(filtered.size)
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         // Top Brand Bar
-        item {
+        item(key = "home_topbar", contentType = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,7 +202,7 @@ fun HomeScreen(
 
         // Update Prompt Banner (shown whenever updates are detected)
         if (updatesCount > 0) {
-            item {
+            item(key = "home_update_banner", contentType = "banner") {
                 StatusBanner(
                     icon = Icons.Default.SystemUpdate,
                     title = "$updatesCount ${if (updatesCount == 1) "update" else "updates"} available",
@@ -186,10 +216,11 @@ fun HomeScreen(
             }
         }
 
-        // Hero Banner with subtle original OpenFree Aurora drift
-        item {
+        // Hero Banner — pauses aurora drift animation while scrolling to avoid per-frame layout work
+        item(key = "home_hero", contentType = "hero") {
             val animationsOn = rememberAnimationsEnabled()
-            val heroShift = if (animationsOn) {
+            val runAurora = animationsOn && !isScrolling
+            val heroShift = if (runAurora) {
                 val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "heroAurora")
                 val v by inf.animateFloat(
                     initialValue = 0f,
@@ -203,23 +234,27 @@ fun HomeScreen(
                 v
             } else 0.5f
 
+            val heroBrush = remember(colors.heroStart, colors.heroEnd, heroShift) {
+                Brush.linearGradient(
+                    colors = listOf(colors.heroStart, Color(0xFF2835B8), colors.heroEnd),
+                    start = androidx.compose.ui.geometry.Offset(0f, heroShift * 120f),
+                    end = androidx.compose.ui.geometry.Offset(900f, 360f - heroShift * 120f)
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(colors.heroStart, Color(0xFF2835B8), colors.heroEnd),
-                            start = androidx.compose.ui.geometry.Offset(0f, heroShift * 120f),
-                            end = androidx.compose.ui.geometry.Offset(900f, 360f - heroShift * 120f)
-                        )
-                    )
+                    .background(heroBrush)
             ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = (24f + heroShift * 16f).dp, y = (-26f - heroShift * 8f).dp)
+                        .graphicsLayer {
+                            translationX = (24f + heroShift * 16f) * density
+                            translationY = (-26f - heroShift * 8f) * density
+                        }
                         .size(145.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF3CE6FF).copy(alpha = 0.14f))
@@ -227,7 +262,10 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset(x = (-24f + heroShift * 10f).dp, y = 32.dp)
+                        .graphicsLayer {
+                            translationX = (-24f + heroShift * 10f) * density
+                            translationY = 32f * density
+                        }
                         .size(110.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
@@ -341,6 +379,7 @@ fun HomeScreen(
                                     AppStatsRow(
                                         stars = app.stars,
                                         downloads = 0L,
+                                        starsLabel = app.precomputedStarsLabel,
                                         iconSize = 10.dp,
                                         fontSize = 10.sp
                                     )
@@ -353,14 +392,14 @@ fun HomeScreen(
         }
 
         // Curated Collections
-        item {
+        item(key = "home_collections_title", contentType = "header") {
             Spacer(Modifier.height(8.dp))
             SectionTitle(
                 text = "Curated collections",
                 subtitle = "Hand-picked packs to discover great FOSS apps"
             )
         }
-        item {
+        item(key = "home_collections_row", contentType = "rail") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -371,22 +410,22 @@ fun HomeScreen(
                     val packStars = collectionStars[col.id] ?: 0
                     val cStart = parseHex(col.colorStartHex, colors.accent)
                     val cEnd = parseHex(col.colorEndHex, colors.accentTeal)
-                    val colInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val packBrush = remember(cStart, cEnd) { Brush.linearGradient(listOf(cStart, cEnd)) }
+                    val packStarsLabel = remember(packStars) {
+                        if (packStars > 0) "★ ${CatalogUtils.formatCount(packStars)}" else ""
+                    }
                     Surface(
                         onClick = {
                             activeCollection = if (isSelected) null else col
                         },
-                        interactionSource = colInteraction,
                         shape = RoundedCornerShape(22.dp),
                         border = if (isSelected) BorderStroke(2.dp, Color.White) else null,
                         color = Color.Transparent,
-                        modifier = Modifier
-                            .width(220.dp)
-                            .pressScale(colInteraction, pressedScale = 0.96f)
+                        modifier = Modifier.width(220.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .background(Brush.linearGradient(listOf(cStart, cEnd)))
+                                .background(packBrush)
                                 .padding(16.dp)
                         ) {
                             Column {
@@ -401,9 +440,9 @@ fun HomeScreen(
                                             containerColor = Color.White.copy(alpha = 0.22f),
                                             contentColor = Color.White
                                         )
-                                        if (packStars > 0) {
+                                        if (packStarsLabel.isNotEmpty()) {
                                             PillBadge(
-                                                text = "★ ${CatalogUtils.formatCount(packStars)}",
+                                                text = packStarsLabel,
                                                 containerColor = Color.White.copy(alpha = 0.16f),
                                                 contentColor = Color.White
                                             )
@@ -437,21 +476,21 @@ fun HomeScreen(
             }
         }
 
-        // Featured Spotlight Carousel (auto-advances gently when idle; pauses on drag)
+        // Featured Spotlight Carousel (auto-advances gently when idle; pauses on drag/scroll)
         if (featured.isNotEmpty()) {
-            item {
+            item(key = "home_featured_title", contentType = "header") {
                 Spacer(Modifier.height(10.dp))
                 SectionTitle(
                     text = "Featured spotlight",
                     subtitle = "Editor's picks from verified open-source repos"
                 )
             }
-            item {
+            item(key = "home_featured_row", contentType = "rail") {
                 val featListState = rememberLazyListState()
                 val animationsOn = rememberAnimationsEnabled()
-                LaunchedEffect(featured.size, animationsOn) {
-                    if (!animationsOn || featured.size <= 1) return@LaunchedEffect
-                    var idx = 0
+                LaunchedEffect(featured.size, animationsOn, isScrolling) {
+                    if (!animationsOn || isScrolling || featured.size <= 1) return@LaunchedEffect
+                    var idx = featListState.firstVisibleItemIndex
                     while (true) {
                         kotlinx.coroutines.delay(4500L)
                         if (!featListState.isScrollInProgress) {
@@ -469,18 +508,16 @@ fun HomeScreen(
                         val isFav = app.packageName in favorites
                         val isInstalled = app.packageName in installedMap
                         val cachedTag = CatalogRepository.getCachedRelease(app)?.tag
-                        val featInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val itemKey = "feat_${app.packageName}"
                         Surface(
                             onClick = { onApp(app) },
-                            interactionSource = featInteraction,
                             shape = RoundedCornerShape(22.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.cardBorder),
                             modifier = Modifier
                                 .width(172.dp)
                                 .graphicsLayer {
-                                    if (!animationsOn) return@graphicsLayer
+                                    if (!animationsOn || isScrolling) return@graphicsLayer
                                     val info = featListState.layoutInfo
                                     val item = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
                                     val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2f
@@ -492,7 +529,6 @@ fun HomeScreen(
                                     scaleY = scale
                                     alpha = alphaVal
                                 }
-                                .pressScale(featInteraction, pressedScale = 0.96f)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -522,7 +558,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${app.category} • ${app.license}",
+                                    text = app.metaLine,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textMuted,
                                     maxLines = 1,
@@ -533,6 +569,8 @@ fun HomeScreen(
                                     AppStatsRow(
                                         stars = app.stars,
                                         downloads = app.effectiveDownloads,
+                                        starsLabel = app.precomputedStarsLabel,
+                                        downloadsLabel = app.precomputedDownloadsLabel,
                                         iconSize = 12.dp,
                                         fontSize = 11.sp
                                     )
@@ -640,9 +678,34 @@ fun HomeScreen(
             )
         }
 
-        // App Rows or Empty State
-        if (apps.isEmpty()) {
-            item {
+        // App Rows or Loading / Empty State
+        if (!catalogLoaded) {
+            item(key = "home_loading", contentType = "loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = colors.accentTeal
+                        )
+                        Text(
+                            text = "Loading catalog...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            }
+        } else if (apps.isEmpty()) {
+            item(key = "home_empty_catalog", contentType = "empty") {
                 EmptyState(
                     icon = Icons.Default.Inventory2,
                     title = "Catalog unavailable",
@@ -650,7 +713,7 @@ fun HomeScreen(
                 )
             }
         } else if (filtered.isEmpty()) {
-            item {
+            item(key = "home_empty_filter", contentType = "empty") {
                 EmptyState(
                     icon = if (effectiveCategory == "Saved") Icons.Outlined.FavoriteBorder else Icons.Default.Apps,
                     title = "No apps here yet",
@@ -660,7 +723,7 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(filtered, key = { it.packageName }, contentType = { "app_row" }) { app ->
+            items(pagedApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
                 val knownLatestTag = CatalogRepository.getCachedRelease(app)?.tag
                 val cachedApk = cachedApksMap[app.packageName]
@@ -676,9 +739,27 @@ fun HomeScreen(
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
                     onCancelDownload = { onCancelDownload(app.packageName) },
-                    onPrimaryAction = { onPrimaryAction(app) },
-                    modifier = Modifier.animateItem()
+                    onPrimaryAction = { onPrimaryAction(app) }
                 )
+            }
+            if (hasMore) {
+                item(key = "home_load_more", contentType = "footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                visibleCount = (visibleCount + CatalogUtils.CATALOG_PAGE_SIZE)
+                                    .coerceAtMost(filtered.size)
+                            }
+                        ) {
+                            Text("Show more (${filtered.size - pagedApps.size} remaining)")
+                        }
+                    }
+                }
             }
         }
     }

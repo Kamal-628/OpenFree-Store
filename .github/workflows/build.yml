@@ -52,7 +52,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: OpenFree Store ${{ steps.version.outputs.tag }}
-          body: "OpenFree Store ${{ steps.version.outputs.tag }} — expanded to 1,295 verified open-source Android apps across 14 categories via official GitHub, F-Droid, IzzyOnDroid, and Codeberg releases (including Aurora Store, VLC, OsmAnd, AntennaPod, Joplin, KDE Connect, Standard Notes, VAULTX, and Mitra), with baked stars/downloads counts, rate-limit backoff, and 60fps scroll/animation polish. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
+          body: "OpenFree Store ${{ steps.version.outputs.tag }} — scroll-performance fix release for the 1,295-app catalog (idle progress-ring loops removed, single-IPC installed-package scan + negative cache, 160 px icon downsampling + off-screen cancellation, off-main startup/resume, windowed 60-item pagination, precomputed row labels, paused hero/carousel animations during scroll). APK is debug-signed (no release keystore in repo); please verify scroll smoothness on device. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
           files: |
             OpenFree-Store-${{ steps.version.outputs.tag }}.apk
             OpenFree-Store.apk

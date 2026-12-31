@@ -826,4 +826,12 @@ object CatalogUtils {
         val fraction = (kotlin.math.abs(distanceFromCenterPx) / viewportHalfWidthPx).coerceIn(0f, 1f)
         return 1f - (fraction * 0.18f)
     }
+
+    const val CATALOG_PAGE_SIZE = 60
+
+    /** Return a windowed slice of `items` up to `visibleCount`, keeping full list intact for counts/search/sort. */
+    fun <T> paginateWindow(items: List<T>, visibleCount: Int): List<T> {
+        val safeCount = visibleCount.coerceAtLeast(0)
+        return if (items.size <= safeCount) items else items.subList(0, safeCount)
+    }
 }

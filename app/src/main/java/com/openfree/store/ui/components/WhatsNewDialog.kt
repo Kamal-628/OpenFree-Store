@@ -21,12 +21,13 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
-        "Catalog expanded from 25 to 1,295 verified open-source Android apps across 14 categories",
-        "Official multi-source downloads: GitHub, F-Droid, IzzyOnDroid, GitLab, and Codeberg (restoring Aurora Store, VLC, OsmAnd, AntennaPod, Joplin, KDE Connect, and Standard Notes)",
-        "Real GitHub stars and latest-release download counts baked into the catalog with rate-limit backoff",
-        "New sort options: Most starred and Most downloaded on Home and Search",
-        "20 MB byte-bounded LRU icon cache with request deduplication, smooth fade-ins, pressScale, and animateItem() list transitions",
-        "Added VAULTX and Mitra plus multi-source CI verification across all 1,295 apps"
+        "Stopped idle download-ring animations: idle rows no longer run continuous frame loops or extra Canvas layers",
+        "Eliminated per-row PackageManager Binder IPC & NameNotFoundException storms with a single startup scan and negative cache",
+        "Downsampled icon decoding to 160 px (down from 512 px), added fast cached hex keys, off-screen load cancellation, and stopped wiping the icon cache on resume",
+        "Added windowed list pagination (60 apps per page with smooth auto-load near the bottom) on Home, Categories, and Search while keeping full counts, sorting, and search",
+        "Moved catalog JSON parsing, installed-app scanning, and cached APK reconciliation off the main thread on startup and resume",
+        "Precomputed row metadata/star/download labels, cached parsed colors and shapes, paused hero aurora drift & carousel parallax while scrolling, and removed animateItem() on the 1,295-app list",
+        "Note: APK remains debug-signed (no release keystore in repo); please recheck real-device scroll smoothness on your phone"
     )
 
     AlertDialog(

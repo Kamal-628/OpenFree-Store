@@ -514,4 +514,34 @@ class CatalogUtilsTest {
         assertEquals(0.82f, CatalogUtils.computeCarouselAlpha(900f, 500f), 0.0001f)
         assertEquals(1.0f, CatalogUtils.computeCarouselAlpha(200f, -10f), 0.0001f)
     }
+
+    @Test
+    fun paginateWindow_capsListSafelyAcrossEdgeCases() {
+        val items = (1..150).toList()
+        assertEquals(emptyList<Int>(), CatalogUtils.paginateWindow(emptyList<Int>(), 60))
+        assertEquals(emptyList<Int>(), CatalogUtils.paginateWindow(items, 0))
+        assertEquals(emptyList<Int>(), CatalogUtils.paginateWindow(items, -5))
+        assertEquals(60, CatalogUtils.paginateWindow(items, 60).size)
+        assertEquals(150, CatalogUtils.paginateWindow(items, 150).size)
+        assertEquals(150, CatalogUtils.paginateWindow(items, 500).size)
+        assertEquals((1..60).toList(), CatalogUtils.paginateWindow(items, CatalogUtils.CATALOG_PAGE_SIZE))
+    }
+
+    @Test
+    fun storeAppPrecomputedLabels_fallBackCleanlyWhenUnset() {
+        val raw = StoreApp("newpipe", "org.schabi.newpipe", "TeamNewPipe/NewPipe", "Media", "d", "GPL-3.0", true, "#E53935")
+        assertEquals("Media • GPL-3.0", raw.metaLine)
+        assertEquals("N", raw.monogram)
+
+        val pre = raw.copy(
+            precomputedMetaLine = "Media • GPL-3.0",
+            precomputedStarsLabel = "34.2k",
+            precomputedDownloadsLabel = "19.0M",
+            precomputedMonogram = "N"
+        )
+        assertEquals("Media • GPL-3.0", pre.metaLine)
+        assertEquals("34.2k", pre.precomputedStarsLabel)
+        assertEquals("19.0M", pre.precomputedDownloadsLabel)
+        assertEquals("N", pre.monogram)
+    }
 }

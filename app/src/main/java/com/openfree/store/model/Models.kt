@@ -1,5 +1,8 @@
 package com.openfree.store.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class StoreApp(
     val name: String,
     val packageName: String,
@@ -16,10 +19,20 @@ data class StoreApp(
     val sourceType: String = "github",
     val sourceUrl: String = "",
     val totalDownloads: Long = 0L,
-    val statsFetchedAt: String = ""
+    val statsFetchedAt: String = "",
+    val precomputedMetaLine: String = "",
+    val precomputedStarsLabel: String = "",
+    val precomputedDownloadsLabel: String = "",
+    val precomputedMonogram: String = ""
 ) {
     val effectiveDownloads: Long
         get() = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
+
+    val metaLine: String
+        get() = precomputedMetaLine.ifEmpty { "$category • $license" }
+
+    val monogram: String
+        get() = precomputedMonogram.ifEmpty { name.take(1).uppercase() }
 
     val sourceLabel: String
         get() = when (sourceType.lowercase()) {
@@ -35,6 +48,7 @@ data class StoreApp(
         get() = if (sourceType == "github") repo else "$sourceType:$packageName:$repo"
 }
 
+@Immutable
 data class ReleaseAsset(
     val name: String,
     val downloadUrl: String,
@@ -44,6 +58,7 @@ data class ReleaseAsset(
     val isRecommended: Boolean = false
 )
 
+@Immutable
 data class ReleaseInfo(
     val tag: String,
     val releaseName: String,
@@ -57,6 +72,7 @@ data class ReleaseInfo(
         get() = assets.firstOrNull { it.isRecommended } ?: assets.firstOrNull()
 }
 
+@Immutable
 data class CachedApkInfo(
     val packageName: String,
     val tag: String,
@@ -126,6 +142,7 @@ data class UpdateHistoryEntry(
     val updatedApps: List<String> = emptyList()
 )
 
+@Immutable
 data class CuratedCollection(
     val id: String,
     val title: String,
@@ -135,6 +152,7 @@ data class CuratedCollection(
     val packageNames: List<String>
 )
 
+@Immutable
 sealed class UpdateState {
     data object Idle : UpdateState()
     data object Checking : UpdateState()
@@ -143,6 +161,7 @@ sealed class UpdateState {
     data class Failed(val message: String) : UpdateState()
 }
 
+@Immutable
 sealed class DownloadState {
     data object Idle : DownloadState()
     data class Resolving(val message: String) : DownloadState()

@@ -60,10 +60,35 @@ fun DownloadProgressRingFrame(
     strokeWidth: Dp = 3.dp,
     content: @Composable () -> Unit
 ) {
-    val colors = LocalOpenFreeColors.current
-    val animationsEnabled = remember {
-        try { ValueAnimator.areAnimatorsEnabled() } catch (_: Exception) { true }
+    val showRing = state is DownloadState.Resolving ||
+        state is DownloadState.Downloading ||
+        state is DownloadState.ReadyToInstall ||
+        state is DownloadState.Failed
+
+    if (!showRing) {
+        content()
+        return
     }
+
+    ActiveDownloadRingFrame(
+        state = state,
+        ringSize = ringSize,
+        modifier = modifier,
+        strokeWidth = strokeWidth,
+        content = content
+    )
+}
+
+@Composable
+private fun ActiveDownloadRingFrame(
+    state: DownloadState,
+    ringSize: Dp,
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 3.dp,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalOpenFreeColors.current
+    val animationsEnabled = rememberAnimationsEnabled()
 
     val isResolving = state is DownloadState.Resolving
     val isDownloading = state is DownloadState.Downloading
@@ -112,15 +137,12 @@ fun DownloadProgressRingFrame(
         DownloadState.Idle -> ""
     }
 
-    val showRing = isResolving || isDownloading || isReady || isFailed
+    val showRing = true
 
     Box(
         modifier = modifier
             .size(ringSize)
-            .then(
-                if (a11yDesc.isNotEmpty()) Modifier.semantics { contentDescription = a11yDesc }
-                else Modifier
-            ),
+            .semantics { contentDescription = a11yDesc },
         contentAlignment = Alignment.Center
     ) {
         Box(modifier = Modifier.padding(if (showRing) strokeWidth + 2.dp else 0.dp)) {

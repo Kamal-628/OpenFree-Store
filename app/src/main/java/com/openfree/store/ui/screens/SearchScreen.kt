@@ -74,11 +74,35 @@ fun SearchScreen(
         com.openfree.store.data.CatalogUtils.sortApps(matched, sort)
     }
 
+    var visibleCount by remember(query, filterMode, licenseFilter, sort) {
+        mutableIntStateOf(com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+    }
+    val pagedResults = remember(results, visibleCount) {
+        com.openfree.store.data.CatalogUtils.paginateWindow(results, visibleCount)
+    }
+    val hasMore = pagedResults.size < results.size
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    LaunchedEffect(listState, results.size, visibleCount) {
+        if (visibleCount >= results.size) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= info.totalItemsCount - 10
+        }.collect { nearEnd ->
+            if (nearEnd && visibleCount < results.size) {
+                visibleCount = (visibleCount + com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+                    .coerceAtMost(results.size)
+            }
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
     ) {
-        item {
+        item(key = "search_header", contentType = "header") {
             SectionTitle(text = "Search", subtitle = "Search by name, category, license, package, or GitHub repo")
         }
 
@@ -245,7 +269,7 @@ fun SearchScreen(
                 )
             }
         } else {
-            items(results, key = { it.packageName }, contentType = { "app_row" }) { app ->
+            items(pagedResults, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
                 val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app)?.tag
                 AppRow(
@@ -266,9 +290,27 @@ fun SearchScreen(
                     onPrimaryAction = {
                         if (query.trim().length >= 2) onSaveSearch(query)
                         onPrimaryAction(app)
-                    },
-                    modifier = Modifier.animateItem()
+                    }
                 )
+            }
+            if (hasMore) {
+                item(key = "search_load_more", contentType = "footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                visibleCount = (visibleCount + com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
+                                    .coerceAtMost(results.size)
+                            }
+                        ) {
+                            Text("Show more (${results.size - pagedResults.size} remaining)")
+                        }
+                    }
+                }
             }
         }
     }
