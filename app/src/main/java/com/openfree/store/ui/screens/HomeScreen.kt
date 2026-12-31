@@ -1,0 +1,421 @@
+package com.openfree.store.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.openfree.store.model.AppSort
+import com.openfree.store.model.StoreApp
+import com.openfree.store.model.UpdateState
+import com.openfree.store.ui.components.*
+import com.openfree.store.ui.theme.LocalOpenFreeColors
+
+@Composable
+fun HomeScreen(
+    apps: List<StoreApp>,
+    installedMap: Map<String, String>,
+    favorites: Set<String>,
+    updateStates: Map<String, UpdateState>,
+    category: String,
+    sort: AppSort,
+    refreshKey: Int,
+    onCategory: (String) -> Unit,
+    onSort: (AppSort) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onApp: (StoreApp) -> Unit,
+    onPrimaryAction: (StoreApp) -> Unit
+) {
+    val colors = LocalOpenFreeColors.current
+    val baseCategories = remember(apps) { apps.map { it.category }.distinct() }
+    val chipItems = remember(baseCategories, favorites, installedMap) {
+        buildList {
+            add("All")
+            if (favorites.isNotEmpty()) add("Saved")
+            if (installedMap.isNotEmpty()) add("Installed")
+            addAll(baseCategories)
+        }
+    }
+    val effectiveCategory = if (category in chipItems) category else "All"
+
+    val filtered = remember(apps, effectiveCategory, favorites, installedMap, sort) {
+        val base = when (effectiveCategory) {
+            "All" -> apps
+            "Saved" -> apps.filter { it.packageName in favorites }
+            "Installed" -> apps.filter { it.packageName in installedMap }
+            else -> apps.filter { it.category == effectiveCategory }
+        }
+        when (sort) {
+            AppSort.Featured -> base.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+            AppSort.NameAsc -> base.sortedBy { it.name.lowercase() }
+            AppSort.NameDesc -> base.sortedByDescending { it.name.lowercase() }
+            AppSort.Category -> base.sortedWith(compareBy<StoreApp> { it.category }.thenBy { it.name })
+        }
+    }
+
+    val featured = remember(apps) { apps.filter { it.featured } }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        // Top Brand Bar
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Brush.linearGradient(listOf(colors.accent, colors.accentTeal))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Storefront,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "OpenFree Store",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onOpenSearch) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search apps",
+                        tint = colors.textSecondary
+                    )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = colors.textSecondary
+                    )
+                }
+            }
+        }
+
+        // Hero Banner
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
+            ) {
+                // Subtle decorative glow circles
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 30.dp, y = (-26).dp)
+                        .size(130.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.09f))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = (-24).dp, y = 32.dp)
+                        .size(100.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                )
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.LockOpen, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("100% Free & Open Source", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Trusted Android apps, direct from GitHub",
+                        color = colors.heroText,
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "No ads, no tracking, no middleman. Automatically picks the Recommended APK for your device.",
+                        color = colors.heroSubtext,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroStatPill(
+                            label = "${apps.size} apps",
+                            icon = Icons.Default.Apps,
+                            onClick = { onCategory("All") }
+                        )
+                        HeroStatPill(
+                            label = "${installedMap.size} installed",
+                            icon = Icons.Default.CheckCircle,
+                            onClick = { if (installedMap.isNotEmpty()) onCategory("Installed") }
+                        )
+                        if (favorites.isNotEmpty()) {
+                            HeroStatPill(
+                                label = "${favorites.size} saved",
+                                icon = Icons.Default.Favorite,
+                                onClick = { onCategory("Saved") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Trust Badge (expandable)
+        item {
+            TrustBadge(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+
+        // Featured Carousel
+        if (featured.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle(
+                    text = "Featured",
+                    subtitle = "Editor's picks from verified open-source repos"
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(featured, key = { "feat_${it.packageName}" }) { app ->
+                        val isFav = app.packageName in favorites
+                        val isInstalled = app.packageName in installedMap
+                        Surface(
+                            onClick = { onApp(app) },
+                            shape = RoundedCornerShape(22.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.width(168.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    AppIcon(app = app, size = 56.dp, refreshKey = refreshKey)
+                                    IconButton(
+                                        onClick = { onToggleFavorite(app.packageName) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                            contentDescription = if (isFav) "Remove ${app.name} from saved" else "Save ${app.name}",
+                                            tint = if (isFav) Color(0xFFFF5C8A) else colors.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = app.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${app.category} • ${app.license}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isInstalled) {
+                                        PillBadge(
+                                            text = "Installed",
+                                            containerColor = colors.accentTeal.copy(alpha = 0.16f),
+                                            contentColor = colors.accentTeal
+                                        )
+                                    } else {
+                                        Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Editor's choice", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Category Filter Chips
+        item {
+            Spacer(Modifier.height(10.dp))
+            SectionTitle(text = "Browse catalog")
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                chipItems.forEach { c ->
+                    val isSelected = effectiveCategory == c
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onCategory(c) },
+                        label = { Text(c) },
+                        leadingIcon = when (c) {
+                            "Saved" -> ({ Icon(Icons.Default.Favorite, null, Modifier.size(16.dp)) })
+                            "Installed" -> ({ Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)) })
+                            "All" -> ({ Icon(Icons.Default.Apps, null, Modifier.size(16.dp)) })
+                            else -> ({ Icon(categoryIcon(c), null, Modifier.size(16.dp)) })
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            }
+        }
+
+        // List Header with Sort Dropdown
+        item {
+            Spacer(Modifier.height(4.dp))
+            SectionTitle(
+                text = when (effectiveCategory) {
+                    "All" -> "All apps"
+                    "Saved" -> "Saved apps"
+                    "Installed" -> "Installed apps"
+                    else -> effectiveCategory
+                },
+                subtitle = "${filtered.size} ${if (filtered.size == 1) "app" else "apps"}",
+                trailing = {
+                    Box {
+                        TextButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(Icons.Default.Sort, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(sort.label, style = MaterialTheme.typography.labelLarge)
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuExpanded,
+                            onDismissRequest = { sortMenuExpanded = false }
+                        ) {
+                            AppSort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    leadingIcon = {
+                                        if (sort == option) Icon(Icons.Default.Check, null)
+                                    },
+                                    onClick = {
+                                        onSort(option)
+                                        sortMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+
+        // App Rows or Empty State
+        if (apps.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.Default.Inventory2,
+                    title = "Catalog unavailable",
+                    subtitle = "Could not load the built-in app catalog. Try restarting the app."
+                )
+            }
+        } else if (filtered.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = if (effectiveCategory == "Saved") Icons.Outlined.FavoriteBorder else Icons.Default.Apps,
+                    title = "No apps here yet",
+                    subtitle = "Tap the heart icon on any app to save it for later.",
+                    actionLabel = "Show all apps",
+                    onAction = { onCategory("All") }
+                )
+            }
+        } else {
+            items(filtered, key = { it.packageName }) { app ->
+                val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+                AppRow(
+                    app = app,
+                    installedVersion = installedMap[app.packageName],
+                    isFavorite = app.packageName in favorites,
+                    updateTag = upd?.release?.tag,
+                    refreshKey = refreshKey,
+                    onToggleFavorite = { onToggleFavorite(app.packageName) },
+                    onClick = { onApp(app) },
+                    onPrimaryAction = {
+                        if (upd == null && app.packageName in installedMap) {
+                            onPrimaryAction(app)
+                        } else {
+                            onApp(app)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroStatPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = Color.White.copy(alpha = 0.16f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

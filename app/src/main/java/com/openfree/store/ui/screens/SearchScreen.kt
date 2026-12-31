@@ -1,0 +1,221 @@
+package com.openfree.store.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.openfree.store.model.AppSort
+import com.openfree.store.model.StoreApp
+import com.openfree.store.model.UpdateState
+import com.openfree.store.ui.components.AppRow
+import com.openfree.store.ui.components.EmptyState
+import com.openfree.store.ui.components.SectionTitle
+import com.openfree.store.ui.theme.LocalOpenFreeColors
+
+private val suggestedQueries = listOf("VPN", "YouTube", "Password", "Maps", "Notes", "Email", "Files")
+
+@Composable
+fun SearchScreen(
+    apps: List<StoreApp>,
+    query: String,
+    installedMap: Map<String, String>,
+    favorites: Set<String>,
+    updateStates: Map<String, UpdateState>,
+    refreshKey: Int,
+    onQueryChange: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onApp: (StoreApp) -> Unit,
+    onPrimaryAction: (StoreApp) -> Unit
+) {
+    val colors = LocalOpenFreeColors.current
+    var filterMode by remember { mutableStateOf("All") } // All, Installed, Saved
+    var licenseFilter by remember { mutableStateOf("All") }
+    var sort by remember { mutableStateOf(AppSort.Featured) }
+
+    val licenses = remember(apps) { listOf("All") + apps.map { it.license }.distinct().sorted() }
+
+    val results = remember(apps, query, filterMode, licenseFilter, sort, installedMap, favorites) {
+        val q = query.trim()
+        val matched = apps.filter { app ->
+            val matchesQuery = q.isEmpty() ||
+                app.name.contains(q, ignoreCase = true) ||
+                app.category.contains(q, ignoreCase = true) ||
+                app.description.contains(q, ignoreCase = true) ||
+                app.repo.contains(q, ignoreCase = true) ||
+                app.packageName.contains(q, ignoreCase = true) ||
+                app.license.contains(q, ignoreCase = true)
+            val matchesFilter = when (filterMode) {
+                "Installed" -> app.packageName in installedMap
+                "Saved" -> app.packageName in favorites
+                else -> true
+            }
+            val matchesLicense = licenseFilter == "All" || app.license == licenseFilter
+            matchesQuery && matchesFilter && matchesLicense
+        }
+        when (sort) {
+            AppSort.Featured -> matched.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+            AppSort.NameAsc -> matched.sortedBy { it.name.lowercase() }
+            AppSort.NameDesc -> matched.sortedByDescending { it.name.lowercase() }
+            AppSort.Category -> matched.sortedWith(compareBy<StoreApp> { it.category }.thenBy { it.name })
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
+    ) {
+        item {
+            SectionTitle(text = "Search", subtitle = "Search by name, category, license, package, or GitHub repo")
+        }
+
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                placeholder = { Text("Search open-source apps...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = colors.surface,
+                    unfocusedContainerColor = colors.surface,
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.cardBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+        }
+
+        if (query.isBlank()) {
+            item {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    suggestedQueries.forEach { suggestion ->
+                        SuggestionChip(
+                            onClick = { onQueryChange(suggestion) },
+                            label = { Text(suggestion) },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("All", "Installed", "Saved").forEach { mode ->
+                    FilterChip(
+                        selected = filterMode == mode,
+                        onClick = { filterMode = mode },
+                        label = { Text(mode) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+                VerticalDivider(modifier = Modifier.height(22.dp), color = colors.cardBorder)
+                licenses.forEach { lic ->
+                    FilterChip(
+                        selected = licenseFilter == lic,
+                        onClick = { licenseFilter = lic },
+                        label = { Text(if (lic == "All") "Any license" else lic) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${results.size} ${if (results.size == 1) "result" else "results"}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textMuted
+                )
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { expanded = true }) {
+                        Icon(Icons.Default.Sort, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(sort.label, style = MaterialTheme.typography.labelLarge)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        AppSort.entries.forEach { opt ->
+                            DropdownMenuItem(
+                                text = { Text(opt.label) },
+                                leadingIcon = { if (sort == opt) Icon(Icons.Default.Check, null) },
+                                onClick = { sort = opt; expanded = false }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (results.isEmpty()) {
+            item {
+                EmptyState(
+                    icon = Icons.Default.SearchOff,
+                    title = "No matching apps",
+                    subtitle = "Try a different keyword or clear your active filters.",
+                    actionLabel = "Clear filters",
+                    onAction = {
+                        onQueryChange("")
+                        filterMode = "All"
+                        licenseFilter = "All"
+                    }
+                )
+            }
+        } else {
+            items(results, key = { it.packageName }) { app ->
+                val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+                AppRow(
+                    app = app,
+                    installedVersion = installedMap[app.packageName],
+                    isFavorite = app.packageName in favorites,
+                    updateTag = upd?.release?.tag,
+                    refreshKey = refreshKey,
+                    onToggleFavorite = { onToggleFavorite(app.packageName) },
+                    onClick = { onApp(app) },
+                    onPrimaryAction = {
+                        if (upd == null && app.packageName in installedMap) onPrimaryAction(app) else onApp(app)
+                    }
+                )
+            }
+        }
+    }
+}

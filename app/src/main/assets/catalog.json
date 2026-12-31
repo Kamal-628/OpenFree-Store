@@ -23,5 +23,5 @@
  {"name":"Obtainium","packageName":"dev.imranr.obtainium","repo":"ImranR98/Obtainium","category":"Tools","description":"Get Android app updates directly from the source, including GitHub releases.","license":"GPL-3.0","featured":false,"color":"#7B1FA2"},
  {"name":"KDE Connect","packageName":"org.kde.kdeconnect_tp","repo":"KDE/kdeconnect-android","category":"Tools","description":"Connect your phone and computer: notifications, clipboard and file sharing.","license":"GPL-2.0","featured":false,"color":"#1D99F3"},
  {"name":"Mastodon","packageName":"org.joinmastodon.android","repo":"mastodon/mastodon-android","category":"Social","description":"The official app for the decentralised Mastodon social network.","license":"GPL-3.0","featured":false,"color":"#6364FF"},
- {"name":"Infinity for Reddit","packageName":"ml.docilealligator.infinityforreddit","repo":"Docile-Alligator/Infinity-For-Reddit","category":"Social","description":"A beautiful, feature-rich, ad-free Reddit client.","license":"GPL-3.0","featured":false,"color":"#FF4500"}
+ {"name":"Infinity for Reddit","packageName":"ml.docilealligator.infinityforreddit","repo":"Docile-Alligator/Infinity-For-Reddit","category":"Social","description":"A beautiful, feature-rich, ad-free Reddit client.","license":"AGPL-3.0","featured":false,"color":"#FF4500"}
 ]
