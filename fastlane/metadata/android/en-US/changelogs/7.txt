@@ -1,5 +1,4 @@
-- Fixed in-app self-update 0% / "Unknown size" download bug by replacing DownloadManager with a direct HTTPS streaming downloader.
-- Added cross-origin redirect handling (preserving User-Agent and Accept headers), HTTP Range resume, API asset size fallback when Content-Length is missing, ZIP magic-byte check, and SHA-256 verification when provided by GitHub API.
-- Added Verifying state, clear rate-limit (403/429) messages, atomic duplicate-download prevention, and working Retry button.
-- Included original OpenFree animations (wave loader, wavy active download bar, checkmark draw-in, GPU transitions) with v1.4.1 scroll safeguards.
-- Added optional CI-secrets-based release signing config and Fastlane metadata for IzzyOnDroid readiness.
+- Fixed in-app self-update 0% / "Unknown size" bug by replacing DownloadManager with a direct HTTPS streaming downloader.
+- Added HTTPS redirect handling, HTTP Range resume (206/200/416), API size fallback, ZIP header + SHA-256 verification, and Retry.
+- Added stale .part/.apk cleanup, signing-key mismatch warning, dependenciesInfo disabled for IzzyOnDroid, Fastlane metadata, and optional CI signing.
+- Keeps v1.4.1 scroll fixes and original OpenFree animations intact.

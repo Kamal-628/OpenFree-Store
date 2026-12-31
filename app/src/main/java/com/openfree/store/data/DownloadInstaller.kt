@@ -45,6 +45,8 @@ object DownloadInstaller {
     private class ActiveDownload(val cancelFlag: AtomicBoolean) {
         @Volatile
         var connection: HttpURLConnection? = null
+        @Volatile
+        var activeFileName: String = ""
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -108,6 +110,7 @@ object DownloadInstaller {
      * Reconcile cached APKs on launch / resume:
      * - Drops records whose file is missing, corrupt, or zero-size.
      * - Automatically cleans up APKs once the app is installed at that version or newer.
+     * - Removes stale (>7 day) orphaned `.apk` / `.part` files not belonging to active downloads.
      */
     fun reconcileCachedApks(
         context: Context,
@@ -130,7 +133,75 @@ object DownloadInstaller {
             }
         }
         if (changed) saveCachedApks(context, current)
+        cleanupStaleTempFiles(context, current)
         return current
+    }
+
+    private fun cleanupStaleTempFiles(context: Context, validCache: Map<String, CachedApkInfo>) {
+        try {
+            val dir = apkStorageDir(context)
+            if (!dir.exists()) return
+            val referenced = validCache.values.map { File(it.filePath).name }.toSet()
+            val active = activeDownloads.values.flatMap { h ->
+                val fn = h.activeFileName
+                if (fn.isEmpty()) emptyList() else listOf(fn, "$fn.part")
+            }.toSet()
+            val now = System.currentTimeMillis()
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && CatalogUtils.isStaleTempFile(
+                        fileName = file.name,
+                        lastModifiedMs = file.lastModified(),
+                        nowMs = now,
+                        referencedFileNames = referenced,
+                        activeFileNames = active
+                    )
+                ) {
+                    try { file.delete() } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {
+            // Non-fatal cleanup
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun certSha256Set(pkgInfo: android.content.pm.PackageInfo?): Set<String> {
+        if (pkgInfo == null) return emptySet()
+        val sigs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val si = pkgInfo.signingInfo ?: return emptySet()
+            if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+        } else {
+            pkgInfo.signatures
+        } ?: return emptySet()
+        return sigs.mapNotNull { sig ->
+            try {
+                val md = MessageDigest.getInstance("SHA-256")
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }.toSet()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hasSigningKeyMismatch(appContext: Context, packageName: String, apkFile: File): Boolean {
+        return try {
+            val pm = appContext.packageManager
+            val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val installedInfo = pm.getPackageInfo(packageName, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            val match = CatalogUtils.signingCertsMatch(
+                certSha256Set(installedInfo),
+                certSha256Set(archiveInfo)
+            )
+            match == false
+        } catch (_: Exception) {
+            false // App not installed or inspection unavailable — proceed normally
+        }
     }
 
     /** Open the Android system installer directly for an already-downloaded cached APK (no re-download). */
@@ -156,17 +227,27 @@ object DownloadInstaller {
             onState(DownloadState.Failed("Cached APK is missing or incomplete. Tap Download to fetch it again."))
             return false
         }
-        return launchInstallIntent(appContext, file, cached.assetName, cached, null, onState)
+        return launchInstallIntent(appContext, app.packageName, file, cached.assetName, cached, null, onState)
     }
 
     private fun launchInstallIntent(
         appContext: Context,
+        packageName: String,
         file: File,
         displayName: String,
         cached: CachedApkInfo,
         fallbackUrl: String?,
         onState: (DownloadState) -> Unit
     ): Boolean {
+        if (hasSigningKeyMismatch(appContext, packageName, file)) {
+            onState(
+                DownloadState.Failed(
+                    "Signing key mismatch (for example, debug vs release key). In-place update will fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE. Back up your settings, uninstall the old app once, then install this downloaded APK.",
+                    fallbackUrl = fallbackUrl
+                )
+            )
+            return false
+        }
         return try {
             val uri = FileProvider.getUriForFile(
                 appContext,
@@ -281,6 +362,7 @@ object DownloadInstaller {
                 }
 
                 val safeFileName = CatalogUtils.sanitizeApkFileName(chosenAsset.name, app.name)
+                handle.activeFileName = safeFileName
                 val downloadDir = apkStorageDir(appContext)
                 val targetFile = File(downloadDir, safeFileName)
                 val tempFile = File(downloadDir, "$safeFileName.part")
@@ -447,6 +529,7 @@ object DownloadInstaller {
                 mainHandler.post {
                     launchInstallIntent(
                         appContext = appContext,
+                        packageName = app.packageName,
                         file = targetFile,
                         displayName = safeFileName,
                         cached = cached,

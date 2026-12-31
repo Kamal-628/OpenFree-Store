@@ -885,6 +885,41 @@ object CatalogUtils {
         return parseSha256Digest(actualHex) == expected
     }
 
+    const val STALE_TEMP_FILE_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000L
+
+    /** Returns true when a `.part` or orphaned `.apk` file is safe to delete during startup cleanup. */
+    fun isStaleTempFile(
+        fileName: String,
+        lastModifiedMs: Long,
+        nowMs: Long,
+        referencedFileNames: Set<String>,
+        activeFileNames: Set<String>,
+        maxAgeMs: Long = STALE_TEMP_FILE_MAX_AGE_MS
+    ): Boolean {
+        if (fileName in activeFileNames) return false
+        val isPart = fileName.endsWith(".part", ignoreCase = true)
+        val isApk = fileName.endsWith(".apk", ignoreCase = true)
+        if (!isPart && !isApk) return false
+        if (isApk && fileName in referencedFileNames) return false
+        val age = (nowMs - lastModifiedMs).coerceAtLeast(0L)
+        return age >= maxAgeMs
+    }
+
+    /**
+     * Compare signing certificate SHA-256 sets for an installed app vs a downloaded APK.
+     * Returns null when either side is unavailable/not installed, true if compatible, false on mismatch
+     * (which would trigger INSTALL_FAILED_UPDATE_INCOMPATIBLE on Android).
+     */
+    fun signingCertsMatch(
+        installedCertSha256s: Set<String>,
+        archiveCertSha256s: Set<String>
+    ): Boolean? {
+        if (installedCertSha256s.isEmpty() || archiveCertSha256s.isEmpty()) return null
+        val normInstalled = installedCertSha256s.map { it.lowercase(Locale.ROOT) }.toSet()
+        val normArchive = archiveCertSha256s.map { it.lowercase(Locale.ROOT) }.toSet()
+        return normInstalled.intersect(normArchive).isNotEmpty()
+    }
+
     /** Sort a catalog list consistently across Home and Search screens. */
     fun sortApps(apps: List<StoreApp>, sort: AppSort): List<StoreApp> = when (sort) {
         AppSort.Featured -> apps.sortedWith(

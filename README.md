@@ -24,8 +24,8 @@ Get the latest APK from the [Releases page](https://github.com/Kamal-628/OpenFre
   1. Generate a keystore locally: `keytool -genkeypair -v -keystore openfree-release.jks -alias openfree -keyalg RSA -keysize 2048 -validity 10000`
   2. Base64-encode it: `base64 -w 0 openfree-release.jks`
   3. Add 4 secrets in GitHub → Settings → Secrets and variables → Actions: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-  *(Until those secrets are added, CI honestly builds and publishes a debug-signed APK.)*
-- **IzzyOnDroid Fastlane metadata added:** `fastlane/metadata/android/en-US/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/5..7.txt`, and `images/README.md` listing the icon/screenshot specs to supply before submitting).
+  *(Until those secrets are added, CI honestly builds and publishes a debug-signed APK. **Important:** switching from debug-signed to release-signed breaks in-place Android updates with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` — existing users must back up settings, uninstall once, and install the release-signed APK; OpenFree Store also checks signing certificates before launching the installer and warns instead of failing silently.)*
+- **IzzyOnDroid Fastlane metadata & clean APK:** `dependenciesInfo` is disabled (`includeInApk = false`, `includeInBundle = false`) to strip Google's dependency metadata blob, and `fastlane/metadata/android/en-US/` contains `title.txt` (≤30), `short_description.txt` (≤80), `full_description.txt` (≤4000), `changelogs/5..7.txt` (≤500 each), and `images/README.md` listing icon/screenshot specs to add before submitting.
 - **Honest limitations:** On-device testing of in-app self-update, scrolling, and animations on Android 16 (`arm64-v8a`) has not been done in this VM — please retest on your phone.
 
 ## What's in v1.4.1 (Scroll Performance Fix + Original Animations)

@@ -637,4 +637,26 @@ class CatalogUtilsTest {
         assertTrue(CatalogUtils.isNewer("v1.4.2", "1.4.1"))
         assertFalse(CatalogUtils.isNewer("v1.4.2", "1.4.2"))
     }
+
+    @Test
+    fun staleTempCleanupAndSigningMatch_protectActiveAndCatchKeyMismatch() {
+        val now = 10L * 24 * 60 * 60 * 1000L
+        val oldTime = now - (8L * 24 * 60 * 60 * 1000L)
+        val freshTime = now - (2L * 60 * 60 * 1000L)
+
+        // Old .part file -> delete; fresh .part -> keep; active .part -> keep
+        assertTrue(CatalogUtils.isStaleTempFile("app.apk.part", oldTime, now, emptySet(), emptySet()))
+        assertFalse(CatalogUtils.isStaleTempFile("app.apk.part", freshTime, now, emptySet(), emptySet()))
+        assertFalse(CatalogUtils.isStaleTempFile("app.apk.part", oldTime, now, emptySet(), setOf("app.apk.part")))
+        // Referenced cached .apk -> keep; orphaned old .apk -> delete; unrelated file -> keep
+        assertFalse(CatalogUtils.isStaleTempFile("keep.apk", oldTime, now, setOf("keep.apk"), emptySet()))
+        assertTrue(CatalogUtils.isStaleTempFile("orphan.apk", oldTime, now, setOf("keep.apk"), emptySet()))
+        assertFalse(CatalogUtils.isStaleTempFile("notes.txt", oldTime, now, emptySet(), emptySet()))
+
+        // Signing cert matching (INSTALL_FAILED_UPDATE_INCOMPATIBLE protection)
+        assertEquals(null, CatalogUtils.signingCertsMatch(emptySet(), setOf("aa")))
+        assertEquals(null, CatalogUtils.signingCertsMatch(setOf("aa"), emptySet()))
+        assertEquals(true, CatalogUtils.signingCertsMatch(setOf("AABB"), setOf("aabb")))
+        assertEquals(false, CatalogUtils.signingCertsMatch(setOf("debugkey"), setOf("releasekey")))
+    }
 }
