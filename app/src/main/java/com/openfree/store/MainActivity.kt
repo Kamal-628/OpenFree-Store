@@ -1,12 +1,9 @@
 package com.openfree.store
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +52,8 @@ class MainActivity : ComponentActivity() {
 
 enum class Tab(val label: String) { Home("Home"), Categories("Categories"), Search("Search"), Updates("Updates"), Submit("Submit") }
 
-fun appColor(app: StoreApp): Color = try { Color(android.graphics.Color.parseColor(app.color)) } catch (e: Exception) { Accent }
+fun appColor(app: StoreApp): Color =
+    try { Color(android.graphics.Color.parseColor(app.color)) } catch (e: Exception) { Accent }
 
 @Composable
 fun OpenFreeApp() {
@@ -123,8 +122,25 @@ fun AppRow(app: StoreApp, onClick: () -> Unit) {
 }
 
 @Composable
-fun TrustBadge() { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E2A24)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Shield, null, tint = Accent2, modifier = Modifier.size(36.dp)); Spacer(Modifier.width(14.dp)); Column { Text("No spyware. No malware.", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp); Text("Trusted open source apps only. Every app source repo is verified, licensed and linked before it is listed.", color = Color(0xFFBFE8DD), fontSize = 13.sp) } } } } } } @Composable fun SectionTitle(text: String) {
-    } @Composable fun SectionTitle(text: String) { Text(text, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 8.dp))
+fun TrustBadge() {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E2A24)),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Shield, null, tint = Accent2, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("No spyware. No malware.", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                Text("Trusted open source apps only. Every app source repo is verified, licensed and linked before it is listed.",
+                    color = Color(0xFFBFE8DD), fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 8.dp))
 }
 
 @Composable
@@ -156,7 +172,8 @@ fun HomeScreen(apps: List<StoreApp>, category: String, onCategory: (String) -> U
                 }
             }
         }
-        item { TrustBadge() }; item { SectionTitle("Featured") }
+        item { TrustBadge() }
+        item { SectionTitle("Featured") }
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(apps.filter { it.featured }) { app ->
@@ -234,7 +251,7 @@ fun SearchScreen(apps: List<StoreApp>, onApp: (StoreApp) -> Unit) {
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         Spacer(Modifier.height(8.dp))
-        if (results.isEmpty()) Text("No apps match \"$query\". Try another search.", color = Muted,
+        if (results.isEmpty()) Text("No apps match your search. Try another search.", color = Muted,
             modifier = Modifier.padding(16.dp))
         LazyColumn { items(results) { AppRow(it) { onApp(it) } } }
     }
@@ -311,7 +328,7 @@ fun SubmitScreen() {
             Icon(Icons.Default.Publish, null); Spacer(Modifier.width(8.dp)); Text("Submit via GitHub issue")
         }
         Spacer(Modifier.height(12.dp))
-        Text("Requirement: a public GitHub repo with an .apk attached to its latest release.", color = Muted, fontSize = 13.sp)
+        Text("Requirement: a public GitHub repo with an .apk attached to its latest release. Sources are verified before listing.", color = Muted, fontSize = 13.sp)
     }
 }
 
@@ -335,7 +352,9 @@ fun DetailScreen(app: StoreApp, onBack: () -> Unit) {
                             Icon(Icons.Default.Code, null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Text(" ${app.repo}", color = Color.White, fontSize = 13.sp)
                         }
-                        Text(deviceLabel(), color = Color(0xFFBFE8DD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Text("Recommended version is selected for you automatically.", color = Color.White, fontSize = 12.sp); if (installed != null) Text("Installed: $installed", color = Accent2, fontSize = 13.sp)
+                        Text(deviceLabel(), color = Color(0xFFBFE8DD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Recommended version is selected for you automatically.", color = Color.White, fontSize = 12.sp)
+                        if (installed != null) Text("Installed: $installed", color = Accent2, fontSize = 13.sp)
                     }
                 }
             }
@@ -376,13 +395,17 @@ fun DetailScreen(app: StoreApp, onBack: () -> Unit) {
             Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InfoRow(Icons.Default.Shield, "Trust", "No spyware, no malware - verified open source")
                     InfoRow(Icons.Default.Security, "License", app.license)
                     InfoRow(Icons.Default.Code, "Source", "github.com/${app.repo}")
                     InfoRow(Icons.Default.Android, "Package", app.packageName)
-                    InfoRow(Icons.Default.Download, "Install source", "Latest GitHub release APK")
+                    InfoRow(Icons.Default.PhoneAndroid, "Your device", deviceLabel())
+                    InfoRow(Icons.Default.Download, "Install source", "Recommended APK from latest GitHub release")
                 }
             }
-            TrustBadge(); SectionTitle("Why OpenFree?")
+            Spacer(Modifier.height(14.dp))
+            TrustBadge()
+            SectionTitle("Why OpenFree?")
             Text("Every app here is open source, free, and installed directly from its developer's GitHub release - no middleman, no ads, no tracking.",
                 color = Muted, lineHeight = 22.sp)
             Spacer(Modifier.height(28.dp))
@@ -391,7 +414,7 @@ fun DetailScreen(app: StoreApp, onBack: () -> Unit) {
 }
 
 @Composable
-fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
+fun InfoRow(icon: ImageVector, label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Accent, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
