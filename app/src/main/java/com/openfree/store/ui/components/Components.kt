@@ -102,13 +102,17 @@ fun AppIcon(
     var bitmap by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
         mutableStateOf(AppIconLoader.getCachedBitmap(context, app, sizePx = 192)?.asImageBitmap())
     }
+    var loadingRemote by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
+        mutableStateOf(bitmap == null && (app.iconUrl.isNotBlank() || app.avatarUrl.isNotBlank()))
+    }
 
     LaunchedEffect(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
         if (bitmap == null) {
             AppIconLoader.loadRemoteIconAsync(context, app) { loaded ->
-                if (loaded != null) {
-                    val img = loaded.asImageBitmap()
-                    sharedMainHandler.post { bitmap = img }
+                val img = loaded?.asImageBitmap()
+                sharedMainHandler.post {
+                    if (img != null) bitmap = img
+                    loadingRemote = false
                 }
             }
         }
@@ -138,6 +142,8 @@ fun AppIcon(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    } else if (loadingRemote) {
+        ShimmerBox(modifier = Modifier.size(size), cornerRadius = cornerRadius)
     } else {
         val secondary = Color(
             red = (base.red * 0.45f + colors.accentTeal.red * 0.55f).coerceIn(0f, 1f),
@@ -663,16 +669,18 @@ fun EmptyState(
             .padding(horizontal = 32.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(colors.surfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(30.dp))
+        AnimatedOrbHalo(tint = colors.accent, size = 96.dp) {
+            Box(
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(28.dp))
+            }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,

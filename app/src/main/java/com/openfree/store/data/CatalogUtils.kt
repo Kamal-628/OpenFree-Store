@@ -800,4 +800,18 @@ object CatalogUtils {
                 .thenBy { it.name.lowercase(Locale.ROOT) }
         )
     }
+
+    /** Compute subtle spotlight carousel scale (0.93..1.0) from distance to viewport center. */
+    fun computeCarouselScale(distanceFromCenterPx: Float, viewportHalfWidthPx: Float): Float {
+        if (viewportHalfWidthPx <= 0f) return 1f
+        val fraction = (kotlin.math.abs(distanceFromCenterPx) / viewportHalfWidthPx).coerceIn(0f, 1f)
+        return 1f - (fraction * 0.07f)
+    }
+
+    /** Compute subtle spotlight carousel alpha (0.82..1.0) from distance to viewport center. */
+    fun computeCarouselAlpha(distanceFromCenterPx: Float, viewportHalfWidthPx: Float): Float {
+        if (viewportHalfWidthPx <= 0f) return 1f
+        val fraction = (kotlin.math.abs(distanceFromCenterPx) / viewportHalfWidthPx).coerceIn(0f, 1f)
+        return 1f - (fraction * 0.18f)
+    }
 }

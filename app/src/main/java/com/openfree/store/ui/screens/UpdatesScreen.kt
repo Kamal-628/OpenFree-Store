@@ -33,6 +33,7 @@ import com.openfree.store.ui.theme.LocalOpenFreeColors
 import java.text.DateFormat
 import java.util.Date
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesScreen(
     apps: List<StoreApp>,
@@ -74,16 +75,31 @@ fun UpdatesScreen(
     val upToDateCount = installedApps.count { updateStates[it.packageName] is UpdateState.UpToDate }
     val failedCount = installedApps.count { updateStates[it.packageName] is UpdateState.Failed }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = checkingAll,
+        onRefresh = onCheckAll,
+        modifier = Modifier.fillMaxSize()
     ) {
-        item {
-            SectionTitle(
-                text = "Updates",
-                subtitle = "Checks the latest GitHub release for every installed catalog app, including OpenFree Store."
-            )
-        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
+        ) {
+            item {
+                SectionTitle(
+                    text = "Updates",
+                    subtitle = "Pull down or tap Check to inspect latest official releases."
+                )
+                AnimatedVisibility(visible = checkingAll) {
+                    LinearProgressIndicator(
+                        color = colors.accentTeal,
+                        trackColor = colors.surfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .height(3.dp)
+                    )
+                }
+            }
 
         if (!canInstallPackages) {
             item {
@@ -476,6 +492,7 @@ fun UpdatesScreen(
                     }
                 }
             }
+        }
         }
     }
 }

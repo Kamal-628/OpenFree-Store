@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -265,12 +266,14 @@ fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeroStatPill(
-                            label = "${apps.size} apps",
+                            count = apps.size,
+                            suffix = " apps",
                             icon = Icons.Default.Apps,
                             onClick = { activeCollection = null; onCategory("All") }
                         )
                         HeroStatPill(
-                            label = "${installedMap.size} installed",
+                            count = installedMap.size,
+                            suffix = " installed",
                             icon = Icons.Default.CheckCircle,
                             onClick = {
                                 if (installedMap.isNotEmpty()) {
@@ -281,7 +284,8 @@ fun HomeScreen(
                         )
                         if (favorites.isNotEmpty()) {
                             HeroStatPill(
-                                label = "${favorites.size} saved",
+                                count = favorites.size,
+                                suffix = " saved",
                                 icon = Icons.Default.Favorite,
                                 onClick = { activeCollection = null; onCategory("Saved") }
                             )
@@ -466,6 +470,7 @@ fun HomeScreen(
                         val isInstalled = app.packageName in installedMap
                         val cachedTag = CatalogRepository.getCachedRelease(app)?.tag
                         val featInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val itemKey = "feat_${app.packageName}"
                         Surface(
                             onClick = { onApp(app) },
                             interactionSource = featInteraction,
@@ -474,6 +479,19 @@ fun HomeScreen(
                             border = BorderStroke(1.dp, colors.cardBorder),
                             modifier = Modifier
                                 .width(172.dp)
+                                .graphicsLayer {
+                                    if (!animationsOn) return@graphicsLayer
+                                    val info = featListState.layoutInfo
+                                    val item = info.visibleItemsInfo.firstOrNull { it.key == itemKey } ?: return@graphicsLayer
+                                    val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                                    val itemCenter = item.offset + item.size / 2f
+                                    val halfW = (info.viewportEndOffset - info.viewportStartOffset) / 2f
+                                    val scale = CatalogUtils.computeCarouselScale(itemCenter - viewportCenter, halfW)
+                                    val alphaVal = CatalogUtils.computeCarouselAlpha(itemCenter - viewportCenter, halfW)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = alphaVal
+                                }
                                 .pressScale(featInteraction, pressedScale = 0.96f)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
@@ -668,7 +686,8 @@ fun HomeScreen(
 
 @Composable
 private fun HeroStatPill(
-    label: String,
+    count: Int,
+    suffix: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
@@ -683,7 +702,12 @@ private fun HeroStatPill(
         ) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(5.dp))
-            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            AnimatedCounterText(
+                count = count,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                color = Color.White
+            )
+            Text(suffix, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

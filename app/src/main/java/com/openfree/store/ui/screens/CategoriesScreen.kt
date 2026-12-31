@@ -138,10 +138,15 @@ fun CategoriesScreen(
         if (selectedCategory.isNotBlank()) {
             item {
                 Spacer(Modifier.height(10.dp))
-                SectionTitle(
-                    text = selectedCategory,
-                    subtitle = "${shownApps.size} open-source ${if (shownApps.size == 1) "app" else "apps"}"
-                )
+                androidx.compose.animation.AnimatedContent(
+                    targetState = selectedCategory to shownApps.size,
+                    label = "categoryHeader"
+                ) { (cat, size) ->
+                    SectionTitle(
+                        text = cat,
+                        subtitle = "$size open-source ${if (size == 1) "app" else "apps"}"
+                    )
+                }
             }
             items(shownApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable

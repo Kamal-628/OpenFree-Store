@@ -42,20 +42,22 @@ fun WhatsNewDialog(
             }
         },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                highlights.forEach { item ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            null,
-                            tint = colors.accentTeal,
-                            modifier = Modifier.padding(top = 2.dp).size(16.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(item, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            DialogEntrance {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    highlights.forEach { item ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                null,
+                                tint = colors.accentTeal,
+                                modifier = Modifier.padding(top = 2.dp).size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(item, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        }
                     }
                 }
             }

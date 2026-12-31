@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -249,6 +250,113 @@ fun PopInBadge(
         visible = visible,
         enter = if (enabled) scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn() else fadeIn(tween(0)),
         exit = fadeOut(tween(140))
+    ) {
+        content()
+    }
+}
+
+/** Original OpenFree concentric pulsing Canvas halo for empty states (respects reduced motion). */
+@Composable
+fun AnimatedOrbHalo(
+    tint: Color,
+    size: Dp = 96.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val enabled = rememberAnimationsEnabled()
+    val pulse = if (enabled) {
+        val transition = rememberInfiniteTransition(label = "orbHalo")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbPulse"
+        )
+        p
+    } else {
+        0.5f
+    }
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+            val baseR = this.size.minDimension * 0.31f
+            val maxR = this.size.minDimension * 0.49f
+            val r1 = baseR + (maxR - baseR) * pulse
+            val r2 = baseR + (maxR - baseR) * ((pulse + 0.5f) % 1f)
+            drawCircle(
+                color = tint.copy(alpha = (1f - pulse) * 0.22f),
+                radius = r1,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
+            )
+            drawCircle(
+                color = tint.copy(alpha = (1f - ((pulse + 0.5f) % 1f)) * 0.16f),
+                radius = r2,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+            )
+            drawCircle(
+                color = tint.copy(alpha = 0.12f),
+                radius = baseR
+            )
+        }
+        content()
+    }
+}
+
+/** Shimmer skeleton card matching AppRow geometry so loading transitions never jump. */
+@Composable
+fun AppRowSkeleton(modifier: Modifier = Modifier) {
+    val colors = LocalOpenFreeColors.current
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.cardBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            ShimmerBox(modifier = Modifier.size(54.dp), cornerRadius = 15.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.55f).height(15.dp), cornerRadius = 6.dp)
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.38f).height(11.dp), cornerRadius = 5.dp)
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(12.dp), cornerRadius = 5.dp)
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            ShimmerBox(modifier = Modifier.size(width = 56.dp, height = 34.dp), cornerRadius = 12.dp)
+        }
+    }
+}
+
+/** Subtle spring scale+fade entrance for modal dialogs and popups. */
+@Composable
+fun DialogEntrance(content: @Composable () -> Unit) {
+    val enabled = rememberAnimationsEnabled()
+    var shown by remember { mutableStateOf(!enabled) }
+    LaunchedEffect(Unit) { shown = true }
+    AnimatedVisibility(
+        visible = shown,
+        enter = if (enabled) {
+            scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+            ) + fadeIn(tween(180))
+        } else {
+            fadeIn(tween(0))
+        },
+        exit = fadeOut(tween(120))
     ) {
         content()
     }

@@ -77,12 +77,13 @@ fun SelfUpdateDialog(
             }
         },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            DialogEntrance {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 Text(
                     text = buildString {
                         append("Installed: $installedVersion → New: ${release.tag}")
@@ -172,6 +173,7 @@ fun SelfUpdateDialog(
                         Text("Download cancelled.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                     }
                 }
+            }
             }
         },
         confirmButton = {

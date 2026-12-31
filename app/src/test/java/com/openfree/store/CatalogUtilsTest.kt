@@ -501,4 +501,17 @@ class CatalogUtilsTest {
         assertEquals(9_000L, withTotal.effectiveDownloads)
         assertEquals(500L, latestOnly.effectiveDownloads)
     }
+
+    @Test
+    fun carouselMotionMath_scalesAndFadesSmoothly() {
+        assertEquals(1.0f, CatalogUtils.computeCarouselScale(0f, 500f), 0.0001f)
+        assertEquals(0.93f, CatalogUtils.computeCarouselScale(500f, 500f), 0.0001f)
+        assertEquals(0.93f, CatalogUtils.computeCarouselScale(900f, 500f), 0.0001f)
+        assertEquals(1.0f, CatalogUtils.computeCarouselScale(200f, 0f), 0.0001f)
+
+        assertEquals(1.0f, CatalogUtils.computeCarouselAlpha(0f, 500f), 0.0001f)
+        assertEquals(0.82f, CatalogUtils.computeCarouselAlpha(-500f, 500f), 0.0001f)
+        assertEquals(0.82f, CatalogUtils.computeCarouselAlpha(900f, 500f), 0.0001f)
+        assertEquals(1.0f, CatalogUtils.computeCarouselAlpha(200f, -10f), 0.0001f)
+    }
 }
