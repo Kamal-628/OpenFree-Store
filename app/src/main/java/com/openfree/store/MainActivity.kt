@@ -123,7 +123,7 @@ fun AppRow(app: StoreApp, onClick: () -> Unit) {
 }
 
 @Composable
-fun TrustBadge() { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E2A24)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Shield, null, tint = Accent2, modifier = Modifier.size(36.dp)); Spacer(Modifier.width(14.dp)); Column { Text("No spyware. No malware.", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp); Text("Trusted open source apps only. Every app source repo is verified, licensed and linked before it is listed.", color = Color(0xFFBFE8DD), fontSize = 13.sp) } } } } @Composable fun SectionTitle(text: String) {
+fun TrustBadge() { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E2A24)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Shield, null, tint = Accent2, modifier = Modifier.size(36.dp)); Spacer(Modifier.width(14.dp)); Column { Text("No spyware. No malware.", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp); Text("Trusted open source apps only. Every app source repo is verified, licensed and linked before it is listed.", color = Color(0xFFBFE8DD), fontSize = 13.sp) } } } } } @Composable fun SectionTitle(text: String) {
     @Composable fun SectionTitle(text: String) { Text(text, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 8.dp))
 }
 
@@ -400,5 +400,4 @@ fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String
             Text(value, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
     }
-}
 }
