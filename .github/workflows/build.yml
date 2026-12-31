@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify every app source (trusted open source only)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/verify_sources.py
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -38,5 +42,5 @@ jobs:
         with:
           tag_name: v1.0.0
           name: OpenFree Store v1.0.0
-          body: First release of OpenFree Store - premium open-source Android app store in Kotlin Jetpack Compose. Download OpenFree-Store.apk and install it (allow installs from your browser/files app).
+          body: "OpenFree Store - premium open-source Android app store. No spyware, no malware, trusted open source apps only. Download OpenFree-Store.apk and install it. The app detects your CPU architecture and Android version and selects the Recommended version for you."
           files: OpenFree-Store.apk
