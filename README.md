@@ -2,7 +2,7 @@
 
 **An original, polished, open-source Android app store — built from scratch in Kotlin + Jetpack Compose.**
 
-Discover **1,295 verified free and open-source Android apps** across **14 categories** and install them directly from each developer's official release channel (GitHub, F-Droid, Codeberg, and GitLab). No ads, no tracking, no middleman.
+Discover **1,294 verified free and open-source Android apps** across **14 categories** and install them directly from each developer's official release channel (GitHub, F-Droid, Codeberg, and GitLab). No ads, no tracking, no middleman.
 
 ## Download
 
