@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -169,7 +170,7 @@ fun SearchScreen(
                 var expanded by remember { mutableStateOf(false) }
                 Box {
                     TextButton(onClick = { expanded = true }) {
-                        Icon(Icons.Default.Sort, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.Sort, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(sort.label, style = MaterialTheme.typography.labelLarge)
                     }
@@ -203,11 +204,13 @@ fun SearchScreen(
         } else {
             items(results, key = { it.packageName }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app.repo)?.tag
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
+                    knownLatestTag = knownLatestTag,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },

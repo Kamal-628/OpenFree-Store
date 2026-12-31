@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,10 +26,14 @@ import com.openfree.store.ui.theme.LocalOpenFreeColors
 @Composable
 fun SettingsSheet(
     themeMode: ThemeMode,
+    autoCheckUpdates: Boolean,
     canInstallPackages: Boolean,
     appVersionName: String,
     favoritesCount: Int,
+    historyCount: Int,
     onThemeChange: (ThemeMode) -> Unit,
+    onToggleAutoCheck: (Boolean) -> Unit,
+    onClearHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -49,7 +54,7 @@ fun SettingsSheet(
         ) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
             Spacer(Modifier.height(4.dp))
-            Text("Customize appearance, check device compatibility, and manage downloads.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            Text("Customize appearance, update behavior, device compatibility, and downloads.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
 
             Spacer(Modifier.height(18.dp))
             Text("Appearance", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
@@ -82,7 +87,7 @@ fun SettingsSheet(
             }
 
             Spacer(Modifier.height(18.dp))
-            Text("Device & Installs", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+            Text("Updates & Device", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
             Spacer(Modifier.height(8.dp))
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -91,6 +96,19 @@ fun SettingsSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Update, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Check updates on launch", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Optional GitHub release check for installed apps", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                        }
+                        Switch(checked = autoCheckUpdates, onCheckedChange = onToggleAutoCheck)
+                    }
+                    HorizontalDivider(color = colors.cardBorder)
                     SettingRow(
                         icon = Icons.Default.PhoneAndroid,
                         title = "Detected device",
@@ -158,7 +176,7 @@ fun SettingsSheet(
                 OutlinedButton(
                     onClick = {
                         CatalogRepository.clearReleaseCache()
-                        Toast.makeText(context, "Release metadata cache cleared", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Release & repo cache cleared", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
@@ -166,6 +184,21 @@ fun SettingsSheet(
                     Icon(Icons.Default.Cached, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Clear cache", maxLines = 1)
+                }
+            }
+            if (historyCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        onClearHistory()
+                        Toast.makeText(context, "Update history cleared", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.History, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Clear update history ($historyCount)")
                 }
             }
 
@@ -191,7 +224,7 @@ fun SettingsSheet(
                             Text("Source code")
                         }
                         TextButton(onClick = { CatalogRepository.openUrl(context, "https://github.com/Kamal-628/OpenFree-Store/releases/latest") }) {
-                            Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("Releases")
                         }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
@@ -34,6 +35,7 @@ import com.openfree.store.data.DownloadInstaller
 import com.openfree.store.model.DownloadState
 import com.openfree.store.model.ReleaseAsset
 import com.openfree.store.model.ReleaseInfo
+import com.openfree.store.model.RepoHealth
 import com.openfree.store.model.StoreApp
 import com.openfree.store.ui.components.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
@@ -53,15 +55,16 @@ fun DetailScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val brandColor = appBrandColor(app, colors.accent)
 
-    var release by remember(app.repo) { mutableStateOf<ReleaseInfo?>(null) }
-    var loadingRelease by remember(app.repo) { mutableStateOf(true) }
+    var release by remember(app.repo) { mutableStateOf(CatalogRepository.getCachedRelease(app.repo)) }
+    var repoHealth by remember(app.repo) { mutableStateOf(CatalogRepository.getCachedRepoHealth(app.repo)) }
+    var loadingRelease by remember(app.repo) { mutableStateOf(release == null) }
     var releaseError by remember(app.repo) { mutableStateOf<String?>(null) }
-    var selectedAsset by remember(app.repo) { mutableStateOf<ReleaseAsset?>(null) }
+    var selectedAsset by remember(app.repo) { mutableStateOf(release?.recommendedAsset) }
     var showAllAssets by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
     var downloadState by remember(app.packageName) { mutableStateOf<DownloadState>(DownloadState.Idle) }
 
-    fun loadRelease(forceRefresh: Boolean) {
+    fun loadDetails(forceRefresh: Boolean) {
         loadingRelease = true
         releaseError = null
         thread(name = "openfree-rel-${app.packageName}") {
@@ -78,16 +81,25 @@ fun DetailScreen(
                     loadingRelease = false
                 }
             }
+            // Also fetch real repo health facts (stars, license, archival status, last push)
+            try {
+                val health = CatalogRepository.fetchRepoHealth(app.repo, forceRefresh = forceRefresh)
+                mainHandler.post { repoHealth = health }
+            } catch (_: Exception) {
+                // Non-critical secondary metadata; ignore silently if rate-limited
+            }
         }
     }
 
     LaunchedEffect(app.repo) {
-        loadRelease(forceRefresh = false)
+        loadDetails(forceRefresh = false)
     }
 
     val isInstalled = installedVersion != null
     val hasUpdate = release != null && installedVersion != null && CatalogUtils.isNewer(release!!.tag, installedVersion)
     val isBusy = downloadState is DownloadState.Resolving || downloadState is DownloadState.Downloading
+    val activeAsset = selectedAsset ?: release?.recommendedAsset
+    val downloadHost = activeAsset?.let { CatalogUtils.extractDownloadHost(it.downloadUrl) } ?: "github.com"
 
     Column(
         modifier = Modifier
@@ -101,7 +113,7 @@ fun DetailScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            brandColor.copy(alpha = if (colors.isDark) 0.72f else 0.90f),
+                            brandColor.copy(alpha = if (colors.isDark) 0.76f else 0.92f),
                             if (colors.isDark) colors.background else brandColor.copy(alpha = 0.72f)
                         )
                     )
@@ -148,11 +160,11 @@ fun DetailScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Default.Verified, "Verified", tint = Color(0xFF8FF5E4), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Verified, "Verified open-source repository", tint = Color(0xFF8FF5E4), modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "${app.category} • ${app.license}",
+                            text = "${app.category} • ${repoHealth?.licenseSpdx?.takeIf { it != "NOASSERTION" } ?: app.license}",
                             color = Color.White.copy(alpha = 0.88f),
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -168,7 +180,7 @@ fun DetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (isInstalled) {
                                 PillBadge(
@@ -184,6 +196,15 @@ fun DetailScreen(
                                     contentColor = if (hasUpdate) Color(0xFF03231D) else Color.White
                                 )
                             }
+                            repoHealth?.let { h ->
+                                if (h.stars > 0) {
+                                    PillBadge(
+                                        text = "★ ${CatalogUtils.formatCount(h.stars)}",
+                                        containerColor = Color.White.copy(alpha = 0.18f),
+                                        contentColor = Color.White
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -191,6 +212,18 @@ fun DetailScreen(
         }
 
         Column(modifier = Modifier.padding(16.dp)) {
+            // Archived / Private Repo Safety Warning (only when live GitHub data indicates it)
+            if (repoHealth?.isArchived == true || repoHealth?.isPrivate == true) {
+                StatusBanner(
+                    icon = Icons.Default.WarningAmber,
+                    title = if (repoHealth?.isArchived == true) "Repository is archived" else "Repository is private",
+                    subtitle = "This project may no longer receive security updates. Inspect the GitHub repo before installing.",
+                    tint = colors.warning,
+                    containerColor = colors.warning.copy(alpha = 0.12f)
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             // Primary Actions
             if (isInstalled) {
                 Row(
@@ -221,18 +254,18 @@ fun DetailScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.height(52.dp)
                     ) {
-                        Icon(Icons.Default.Info, contentDescription = "App info / Uninstall")
+                        Icon(Icons.Default.Info, contentDescription = "App info and uninstall")
                     }
                 }
                 Spacer(Modifier.height(10.dp))
             }
 
-            // Main Download Button
             val primaryDownloadLabel = when {
                 isBusy -> "Downloading..."
-                selectedAsset != null && !selectedAsset!!.isRecommended -> "Download selected APK"
+                activeAsset != null && !activeAsset.isRecommended -> "Download selected APK"
                 hasUpdate -> "Update to ${release!!.tag} (Recommended)"
                 isInstalled -> "Reinstall Recommended version"
+                release != null -> "Download ${release!!.tag} (Recommended)"
                 else -> "Download Recommended version"
             }
             Button(
@@ -240,7 +273,7 @@ fun DetailScreen(
                     DownloadInstaller.downloadAndInstall(
                         context = context,
                         app = app,
-                        preferredAsset = selectedAsset
+                        preferredAsset = activeAsset
                     ) { downloadState = it }
                 },
                 enabled = !isBusy,
@@ -258,7 +291,6 @@ fun DetailScreen(
                 Text(primaryDownloadLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
-            // Live Download Status Card
             DownloadStatusSection(
                 state = downloadState,
                 onCancel = {
@@ -266,7 +298,7 @@ fun DetailScreen(
                     downloadState = DownloadState.Cancelled
                 },
                 onRetry = {
-                    DownloadInstaller.downloadAndInstall(context, app, selectedAsset) { downloadState = it }
+                    DownloadInstaller.downloadAndInstall(context, app, activeAsset) { downloadState = it }
                 },
                 onOpenFallback = { url -> CatalogRepository.openUrl(context, url) }
             )
@@ -274,14 +306,14 @@ fun DetailScreen(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = { loadRelease(forceRefresh = true) },
+                    onClick = { loadDetails(forceRefresh = true) },
                     enabled = !loadingRelease,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(46.dp)
                 ) {
                     Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Check release")
+                    Text("Refresh")
                 }
                 OutlinedButton(
                     onClick = {
@@ -293,7 +325,7 @@ fun DetailScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f).height(46.dp)
                 ) {
-                    Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("GitHub")
                 }
@@ -301,22 +333,25 @@ fun DetailScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Recommended Version / Release Card
+            // Recommended Version Highlight Card
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = colors.surface,
-                border = BorderStroke(1.dp, colors.cardBorder),
+                border = BorderStroke(1.5.dp, colors.accentTeal.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.PhoneAndroid, null, tint = colors.accentTeal, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Recommended for your device", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
-                            Text(CatalogRepository.deviceLabel(), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-                        }
+                        PillBadge(
+                            text = "RECOMMENDED FOR YOUR PHONE",
+                            containerColor = colors.accentTeal.copy(alpha = 0.18f),
+                            contentColor = colors.accentTeal
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Default.PhoneAndroid, null, tint = colors.accentTeal, modifier = Modifier.size(18.dp))
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(CatalogRepository.deviceLabel(), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
 
                     Spacer(Modifier.height(12.dp))
                     when {
@@ -335,7 +370,7 @@ fun DetailScreen(
                                 tint = colors.error,
                                 containerColor = colors.errorBg,
                                 actionLabel = "Retry",
-                                onAction = { loadRelease(forceRefresh = true) }
+                                onAction = { loadDetails(forceRefresh = true) }
                             )
                         }
                         release != null -> {
@@ -367,7 +402,14 @@ fun DetailScreen(
                                     color = colors.warning
                                 )
                             } else {
-                                val current = selectedAsset ?: rel.recommendedAsset!!
+                                val current = activeAsset ?: rel.recommendedAsset!!
+                                Text(
+                                    text = CatalogUtils.recommendationReason(current.name, CatalogRepository.deviceAbi()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.accentTeal,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Spacer(Modifier.height(8.dp))
                                 AssetOptionRow(
                                     asset = current,
                                     selected = true,
@@ -421,7 +463,7 @@ fun DetailScreen(
                                 }
                                 AnimatedVisibility(visible = showNotes) {
                                     Text(
-                                        text = CatalogUtils.stripMarkdownLite(rel.body).take(1400),
+                                        text = CatalogUtils.stripMarkdownLite(rel.body).take(1600),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textSecondary,
                                         lineHeight = 19.sp,
@@ -443,6 +485,12 @@ fun DetailScreen(
             )
 
             Spacer(Modifier.height(14.dp))
+            // Source Transparency & Safety Card
+            SectionTitle(
+                text = "Source transparency",
+                subtitle = "Verifiable repository facts — zero repackaging",
+                modifier = Modifier.padding(horizontal = 0.dp)
+            )
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = colors.surface,
@@ -450,8 +498,32 @@ fun DetailScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InfoRow(Icons.Default.Shield, "Trust", "Verified open-source repository")
-                    InfoRow(Icons.Default.Security, "License", app.license)
+                    InfoRow(
+                        Icons.Default.VerifiedUser,
+                        "Repository status",
+                        when {
+                            repoHealth == null -> "Verified in CI (public, active, licensed)"
+                            repoHealth!!.isArchived -> "Archived (read-only)"
+                            repoHealth!!.isPrivate -> "Private"
+                            else -> "Public & active${CatalogUtils.formatRelativeAge(repoHealth!!.pushedAt).takeIf { it.isNotBlank() }?.let { " • pushed $it" }.orEmpty()}"
+                        }
+                    )
+                    InfoRow(
+                        Icons.Default.Security,
+                        "License",
+                        when (val spdx = repoHealth?.licenseSpdx) {
+                            null -> app.license
+                            "NOASSERTION" -> "${app.license} (custom/multi-license on GitHub)"
+                            else -> "$spdx (confirmed on GitHub)"
+                        }
+                    )
+                    repoHealth?.let { h ->
+                        InfoRow(
+                            Icons.Default.Star,
+                            "Community signals",
+                            "${CatalogUtils.formatCount(h.stars)} GitHub stars • ${CatalogUtils.formatCount(h.openIssues)} open issues"
+                        )
+                    }
                     InfoRow(
                         icon = Icons.Default.Code,
                         label = "Source repository",
@@ -470,7 +542,11 @@ fun DetailScreen(
                             Toast.makeText(context, "Package name copied", Toast.LENGTH_SHORT).show()
                         }
                     )
-                    InfoRow(Icons.Default.Download, "Install source", "Direct from developer's GitHub release")
+                    InfoRow(
+                        icon = Icons.Default.Download,
+                        label = "Download host",
+                        value = "Direct from $downloadHost (Android checks signing key on update)"
+                    )
                 }
             }
 

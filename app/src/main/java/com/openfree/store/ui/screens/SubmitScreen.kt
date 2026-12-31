@@ -1,5 +1,7 @@
 package com.openfree.store.ui.screens
 
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -8,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,8 +21,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.openfree.store.data.CatalogRepository
 import com.openfree.store.data.CatalogUtils
+import com.openfree.store.model.SubmissionCheckResult
+import com.openfree.store.ui.components.StatusBanner
 import com.openfree.store.ui.components.categoryIcon
 import com.openfree.store.ui.theme.LocalOpenFreeColors
+import kotlin.concurrent.thread
 
 private val submitCategories = listOf(
     "Tools", "Media", "Security", "Communication", "Productivity", "Travel", "Photos", "Social"
@@ -29,20 +35,66 @@ private val submitCategories = listOf(
 fun SubmitScreen() {
     val context = LocalContext.current
     val colors = LocalOpenFreeColors.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var name by remember { mutableStateOf("") }
     var repo by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("") }
-    var license by remember { mutableStateOf("GPL-3.0") }
+    var license by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Tools") }
     var desc by remember { mutableStateOf("") }
     var attempted by remember { mutableStateOf(false) }
 
-    val repoTrimmed = repo.trim().removePrefix("https://github.com/").removePrefix("http://github.com/").trimEnd('/')
+    var verifying by remember { mutableStateOf(false) }
+    var verifyError by remember { mutableStateOf<String?>(null) }
+    var verifyResult by remember { mutableStateOf<SubmissionCheckResult?>(null) }
+
+    val repoTrimmed = CatalogUtils.normalizeRepoInput(repo)
     val isRepoValid = CatalogUtils.validateRepoSlug(repoTrimmed)
     val isNameValid = name.trim().length >= 2
     val isDescValid = desc.trim().length >= 10
     val isFormValid = isNameValid && isRepoValid
+
+    // Clear stale verification result when repo slug changes
+    LaunchedEffect(repoTrimmed) {
+        if (verifyResult?.repoHealth?.fullName?.equals(repoTrimmed, ignoreCase = true) == false) {
+            verifyResult = null
+        }
+        verifyError = null
+    }
+
+    fun runVerification() {
+        if (!isRepoValid || verifying) return
+        verifying = true
+        verifyError = null
+        verifyResult = null
+        thread(name = "openfree-submit-verify") {
+            try {
+                val res = CatalogRepository.verifySubmissionRepo(repoTrimmed)
+                mainHandler.post {
+                    verifyResult = res
+                    verifying = false
+                    // Auto-fill fields from verified GitHub metadata where blank
+                    if (name.isBlank()) {
+                        name = res.repoHealth.fullName.substringAfter('/')
+                            .replace('-', ' ').replace('_', ' ')
+                            .replaceFirstChar { it.uppercase() }
+                    }
+                    if (license.isBlank() && !res.repoHealth.licenseSpdx.isNullOrBlank() && res.repoHealth.licenseSpdx != "NOASSERTION") {
+                        license = res.repoHealth.licenseSpdx
+                    }
+                    if (desc.isBlank() && res.repoHealth.description.isNotBlank()) {
+                        desc = res.repoHealth.description
+                    }
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    verifyError = e.message ?: "Failed to verify repository on GitHub."
+                    verifying = false
+                }
+            }
+        }
+    }
 
     fun buildIssueBody(): String = buildString {
         append("**App name:** ${name.trim()}\n")
@@ -50,8 +102,24 @@ fun SubmitScreen() {
         append("**Category:** $category\n")
         if (packageName.isNotBlank()) append("**Package name:** ${packageName.trim()}\n")
         if (license.isNotBlank()) append("**License:** ${license.trim()}\n")
-        append("\n**Description:**\n${desc.trim().ifBlank { "(Add short description)" }}")
+        append("\n**Description:**\n${desc.trim().ifBlank { "(Add short description)" }}\n")
+        verifyResult?.let { res ->
+            append("\n**Automated pre-flight check (from app):**\n")
+            res.checks.forEach { c ->
+                val mark = if (c.passed) "x" else " "
+                append("- [$mark] ${c.label}: ${c.detail}\n")
+            }
+        }
     }
+
+    fun buildCatalogSnippet(): String = CatalogUtils.buildCatalogJsonEntry(
+        name = name.ifBlank { repoTrimmed.substringAfter('/') },
+        packageName = packageName,
+        repo = repoTrimmed,
+        category = category,
+        description = desc,
+        license = license
+    )
 
     Column(
         modifier = Modifier
@@ -67,7 +135,7 @@ fun SubmitScreen() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Built a free, open-source Android app with APKs on GitHub releases? Submit it via a pre-filled GitHub issue — no account with us, no fees.",
+            text = "Submit any open-source Android app with APKs on GitHub releases. Run a live GitHub check right here, then open a pre-filled issue or copy a catalog.json entry.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textMuted
         )
@@ -86,12 +154,110 @@ fun SubmitScreen() {
                     color = colors.trustTitle
                 )
                 RequirementRow("Public, non-archived GitHub repository")
-                RequirementRow("Open-source license reported in the repo")
-                RequirementRow("Signed .apk attached to the latest GitHub release")
+                RequirementRow("Open-source license detected in the repo")
+                RequirementRow("At least one .apk attached to the latest GitHub release")
             }
         }
 
         Spacer(Modifier.height(18.dp))
+        OutlinedTextField(
+            value = repo,
+            onValueChange = { repo = it },
+            label = { Text("GitHub repo (owner/name or URL) *") },
+            placeholder = { Text("e.g. organicmaps/organicmaps") },
+            leadingIcon = { Icon(Icons.Default.Code, null) },
+            isError = (repo.isNotBlank() || attempted) && !isRepoValid,
+            supportingText = {
+                Text(
+                    if ((repo.isNotBlank() || attempted) && !isRepoValid)
+                        "Use owner/repo format or paste a github.com URL."
+                    else "Normalized: ${if (isRepoValid) repoTrimmed else "owner/name"}"
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(
+            onClick = ::runVerification,
+            enabled = isRepoValid && !verifying,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) {
+            if (verifying) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Checking GitHub repository...")
+            } else {
+                Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Verify repository on GitHub")
+            }
+        }
+
+        if (verifyError != null) {
+            Spacer(Modifier.height(10.dp))
+            StatusBanner(
+                icon = Icons.Default.ErrorOutline,
+                title = "Verification failed",
+                subtitle = verifyError,
+                tint = colors.error,
+                containerColor = colors.errorBg,
+                actionLabel = "Retry",
+                onAction = ::runVerification
+            )
+        }
+
+        verifyResult?.let { res ->
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (res.passedAll) colors.trustBg else colors.warning.copy(alpha = 0.1f),
+                border = BorderStroke(
+                    1.dp,
+                    if (res.passedAll) colors.trustBorder else colors.warning.copy(alpha = 0.4f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (res.passedAll) "All checks passed" else "Needs attention before listing",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (res.passedAll) colors.trustTitle else colors.warning
+                        )
+                        Text(
+                            text = "★ ${CatalogUtils.formatCount(res.repoHealth.stars)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
+                        )
+                    }
+                    res.checks.forEach { item ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = if (item.passed) Icons.Default.CheckCircle else Icons.Default.Cancel,
+                                contentDescription = null,
+                                tint = if (item.passed) colors.accentTeal else colors.error,
+                                modifier = Modifier.padding(top = 1.dp).size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(item.label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                                Text(item.detail, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
@@ -100,26 +266,6 @@ fun SubmitScreen() {
             leadingIcon = { Icon(Icons.Default.Apps, null) },
             isError = attempted && !isNameValid,
             supportingText = if (attempted && !isNameValid) ({ Text("Enter at least 2 characters.") }) else null,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = repo,
-            onValueChange = { repo = it },
-            label = { Text("GitHub repo (owner/name) *") },
-            placeholder = { Text("e.g. organicmaps/organicmaps") },
-            leadingIcon = { Icon(Icons.Default.Code, null) },
-            isError = (repo.isNotBlank() || attempted) && !isRepoValid,
-            supportingText = {
-                Text(
-                    if ((repo.isNotBlank() || attempted) && !isRepoValid)
-                        "Use owner/repo format (you can also paste a github.com URL)."
-                    else "Normalized to: ${if (isRepoValid) repoTrimmed else "owner/name"}"
-                )
-            },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -158,7 +304,7 @@ fun SubmitScreen() {
                 value = license,
                 onValueChange = { license = it },
                 label = { Text("License") },
-                placeholder = { Text("MIT") },
+                placeholder = { Text("GPL-3.0") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(0.9f)
@@ -211,6 +357,19 @@ fun SubmitScreen() {
         ) {
             OutlinedButton(
                 onClick = {
+                    CatalogRepository.copyToClipboard(context, "catalog.json entry", buildCatalogSnippet())
+                    Toast.makeText(context, "catalog.json snippet copied", Toast.LENGTH_SHORT).show()
+                },
+                enabled = isRepoValid,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(46.dp)
+            ) {
+                Icon(Icons.Default.DataObject, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy JSON")
+            }
+            OutlinedButton(
+                onClick = {
                     CatalogRepository.copyToClipboard(context, "App submission draft", buildIssueBody())
                     Toast.makeText(context, "Submission draft copied", Toast.LENGTH_SHORT).show()
                 },
@@ -222,27 +381,31 @@ fun SubmitScreen() {
                 Spacer(Modifier.width(6.dp))
                 Text("Copy draft")
             }
-            OutlinedButton(
-                onClick = {
-                    name = ""; repo = ""; packageName = ""; license = "GPL-3.0"; category = "Tools"; desc = ""; attempted = false
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f).height(46.dp)
-            ) {
-                Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Reset form")
-            }
         }
 
-        Spacer(Modifier.height(12.dp))
-        TextButton(
-            onClick = { CatalogRepository.openUrl(context, "https://github.com/Kamal-628/OpenFree-Store/issues") },
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("View existing submissions on GitHub")
+            TextButton(
+                onClick = { CatalogRepository.openUrl(context, "https://github.com/Kamal-628/OpenFree-Store/issues") }
+            ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Browse submissions")
+            }
+            TextButton(
+                onClick = {
+                    name = ""; repo = ""; packageName = ""; license = ""; category = "Tools"; desc = ""
+                    attempted = false; verifyResult = null; verifyError = null
+                }
+            ) {
+                Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Reset form")
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
@@ -24,11 +25,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openfree.store.data.CatalogRepository
+import com.openfree.store.data.CatalogUtils
 import com.openfree.store.model.AppSort
+import com.openfree.store.model.CuratedCollection
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
+
+private fun parseHex(hex: String, fallback: Color): Color = try {
+    Color(android.graphics.Color.parseColor(hex))
+} catch (_: Exception) {
+    fallback
+}
 
 @Composable
 fun HomeScreen(
@@ -36,6 +46,7 @@ fun HomeScreen(
     installedMap: Map<String, String>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
+    updatesCount: Int,
     category: String,
     sort: AppSort,
     refreshKey: Int,
@@ -44,11 +55,15 @@ fun HomeScreen(
     onToggleFavorite: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenUpdates: () -> Unit,
     onApp: (StoreApp) -> Unit,
     onPrimaryAction: (StoreApp) -> Unit
 ) {
     val colors = LocalOpenFreeColors.current
     val baseCategories = remember(apps) { apps.map { it.category }.distinct() }
+    val collections = remember { CatalogUtils.curatedCollections }
+    var activeCollection by remember { mutableStateOf<CuratedCollection?>(null) }
+
     val chipItems = remember(baseCategories, favorites, installedMap) {
         buildList {
             add("All")
@@ -59,12 +74,17 @@ fun HomeScreen(
     }
     val effectiveCategory = if (category in chipItems) category else "All"
 
-    val filtered = remember(apps, effectiveCategory, favorites, installedMap, sort) {
-        val base = when (effectiveCategory) {
-            "All" -> apps
-            "Saved" -> apps.filter { it.packageName in favorites }
-            "Installed" -> apps.filter { it.packageName in installedMap }
-            else -> apps.filter { it.category == effectiveCategory }
+    val filtered = remember(apps, effectiveCategory, activeCollection, favorites, installedMap, sort) {
+        val base = if (activeCollection != null) {
+            val allowed = activeCollection!!.packageNames.toSet()
+            apps.filter { it.packageName in allowed }
+        } else {
+            when (effectiveCategory) {
+                "All" -> apps
+                "Saved" -> apps.filter { it.packageName in favorites }
+                "Installed" -> apps.filter { it.packageName in installedMap }
+                else -> apps.filter { it.category == effectiveCategory }
+            }
         }
         when (sort) {
             AppSort.Featured -> base.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
@@ -127,6 +147,22 @@ fun HomeScreen(
             }
         }
 
+        // Update Prompt Banner (shown whenever updates are detected)
+        if (updatesCount > 0) {
+            item {
+                StatusBanner(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "$updatesCount ${if (updatesCount == 1) "update" else "updates"} available",
+                    subtitle = "New GitHub releases are ready for your installed apps.",
+                    tint = colors.accentTeal,
+                    containerColor = colors.trustBg,
+                    actionLabel = "View",
+                    onAction = onOpenUpdates,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         // Hero Banner
         item {
             Box(
@@ -136,7 +172,6 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(26.dp))
                     .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
             ) {
-                // Subtle decorative glow circles
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -155,16 +190,21 @@ fun HomeScreen(
                 )
                 Column(modifier = Modifier.padding(22.dp)) {
                     Surface(
-                        color = Color.White.copy(alpha = 0.16f),
+                        color = Color.White.copy(alpha = 0.18f),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.LockOpen, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.PhoneAndroid, null, tint = Color.White, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("100% Free & Open Source", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Auto-picks ${CatalogRepository.deviceAbi()} • API ${android.os.Build.VERSION.SDK_INT}",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -175,7 +215,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "No ads, no tracking, no middleman. Automatically picks the Recommended APK for your device.",
+                        text = "Free, open-source, no tracking. Recommended APK builds are highlighted for your device automatically.",
                         color = colors.heroSubtext,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -184,18 +224,23 @@ fun HomeScreen(
                         HeroStatPill(
                             label = "${apps.size} apps",
                             icon = Icons.Default.Apps,
-                            onClick = { onCategory("All") }
+                            onClick = { activeCollection = null; onCategory("All") }
                         )
                         HeroStatPill(
                             label = "${installedMap.size} installed",
                             icon = Icons.Default.CheckCircle,
-                            onClick = { if (installedMap.isNotEmpty()) onCategory("Installed") }
+                            onClick = {
+                                if (installedMap.isNotEmpty()) {
+                                    activeCollection = null
+                                    onCategory("Installed")
+                                }
+                            }
                         )
                         if (favorites.isNotEmpty()) {
                             HeroStatPill(
                                 label = "${favorites.size} saved",
                                 icon = Icons.Default.Favorite,
-                                onClick = { onCategory("Saved") }
+                                onClick = { activeCollection = null; onCategory("Saved") }
                             )
                         }
                     }
@@ -203,15 +248,86 @@ fun HomeScreen(
             }
         }
 
-        // Trust Badge (expandable)
+        // Expandable Trust Badge
         item {
             TrustBadge(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+
+        // Curated Collections
+        item {
+            Spacer(Modifier.height(8.dp))
+            SectionTitle(
+                text = "Curated collections",
+                subtitle = "Hand-picked packs to discover great FOSS apps"
+            )
+        }
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(collections, key = { it.id }) { col ->
+                    val isSelected = activeCollection?.id == col.id
+                    val count = apps.count { it.packageName in col.packageNames }
+                    val cStart = parseHex(col.colorStartHex, colors.accent)
+                    val cEnd = parseHex(col.colorEndHex, colors.accentTeal)
+                    Surface(
+                        onClick = {
+                            activeCollection = if (isSelected) null else col
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        border = if (isSelected) BorderStroke(2.dp, Color.White) else null,
+                        color = Color.Transparent,
+                        modifier = Modifier.width(220.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(Brush.linearGradient(listOf(cStart, cEnd)))
+                                .padding(16.dp)
+                        ) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    PillBadge(
+                                        text = "$count apps",
+                                        containerColor = Color.White.copy(alpha = 0.22f),
+                                        contentColor = Color.White
+                                    )
+                                    if (isSelected) {
+                                        Icon(Icons.Default.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = col.title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = col.subtitle,
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Featured Carousel
         if (featured.isNotEmpty()) {
             item {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 SectionTitle(
                     text = "Featured",
                     subtitle = "Editor's picks from verified open-source repos"
@@ -225,12 +341,13 @@ fun HomeScreen(
                     items(featured, key = { "feat_${it.packageName}" }) { app ->
                         val isFav = app.packageName in favorites
                         val isInstalled = app.packageName in installedMap
+                        val cachedTag = CatalogRepository.getCachedRelease(app.repo)?.tag
                         Surface(
                             onClick = { onApp(app) },
                             shape = RoundedCornerShape(22.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.cardBorder),
-                            modifier = Modifier.width(168.dp)
+                            modifier = Modifier.width(172.dp)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -267,14 +384,18 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (isInstalled) {
-                                        PillBadge(
-                                            text = "Installed",
-                                            containerColor = colors.accentTeal.copy(alpha = 0.16f),
-                                            contentColor = colors.accentTeal
-                                        )
-                                    } else {
+                                when {
+                                    isInstalled -> PillBadge(
+                                        text = "Installed",
+                                        containerColor = colors.accentTeal.copy(alpha = 0.16f),
+                                        contentColor = colors.accentTeal
+                                    )
+                                    !cachedTag.isNullOrBlank() -> PillBadge(
+                                        text = "Latest $cachedTag",
+                                        containerColor = colors.accent.copy(alpha = 0.16f),
+                                        contentColor = colors.accent
+                                    )
+                                    else -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("Editor's choice", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
@@ -298,10 +419,13 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 chipItems.forEach { c ->
-                    val isSelected = effectiveCategory == c
+                    val isSelected = activeCollection == null && effectiveCategory == c
                     FilterChip(
                         selected = isSelected,
-                        onClick = { onCategory(c) },
+                        onClick = {
+                            activeCollection = null
+                            onCategory(c)
+                        },
                         label = { Text(c) },
                         leadingIcon = when (c) {
                             "Saved" -> ({ Icon(Icons.Default.Favorite, null, Modifier.size(16.dp)) })
@@ -315,39 +439,46 @@ fun HomeScreen(
             }
         }
 
-        // List Header with Sort Dropdown
+        // Active Collection Banner / List Header
         item {
             Spacer(Modifier.height(4.dp))
             SectionTitle(
-                text = when (effectiveCategory) {
+                text = activeCollection?.title ?: when (effectiveCategory) {
                     "All" -> "All apps"
                     "Saved" -> "Saved apps"
                     "Installed" -> "Installed apps"
                     else -> effectiveCategory
                 },
-                subtitle = "${filtered.size} ${if (filtered.size == 1) "app" else "apps"}",
+                subtitle = activeCollection?.subtitle ?: "${filtered.size} ${if (filtered.size == 1) "app" else "apps"}",
                 trailing = {
-                    Box {
-                        TextButton(onClick = { sortMenuExpanded = true }) {
-                            Icon(Icons.Default.Sort, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(sort.label, style = MaterialTheme.typography.labelLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (activeCollection != null) {
+                            TextButton(onClick = { activeCollection = null }) {
+                                Text("Clear", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
-                        DropdownMenu(
-                            expanded = sortMenuExpanded,
-                            onDismissRequest = { sortMenuExpanded = false }
-                        ) {
-                            AppSort.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    leadingIcon = {
-                                        if (sort == option) Icon(Icons.Default.Check, null)
-                                    },
-                                    onClick = {
-                                        onSort(option)
-                                        sortMenuExpanded = false
-                                    }
-                                )
+                        Box {
+                            TextButton(onClick = { sortMenuExpanded = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(sort.label, style = MaterialTheme.typography.labelLarge)
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false }
+                            ) {
+                                AppSort.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        leadingIcon = {
+                                            if (sort == option) Icon(Icons.Default.Check, null)
+                                        },
+                                        onClick = {
+                                            onSort(option)
+                                            sortMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -371,17 +502,19 @@ fun HomeScreen(
                     title = "No apps here yet",
                     subtitle = "Tap the heart icon on any app to save it for later.",
                     actionLabel = "Show all apps",
-                    onAction = { onCategory("All") }
+                    onAction = { activeCollection = null; onCategory("All") }
                 )
             }
         } else {
             items(filtered, key = { it.packageName }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+                val knownLatestTag = CatalogRepository.getCachedRelease(app.repo)?.tag
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
+                    knownLatestTag = knownLatestTag,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },

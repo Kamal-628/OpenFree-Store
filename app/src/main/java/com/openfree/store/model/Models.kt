@@ -33,6 +33,56 @@ data class ReleaseInfo(
         get() = assets.firstOrNull { it.isRecommended } ?: assets.firstOrNull()
 }
 
+data class RepoHealth(
+    val fullName: String,
+    val description: String,
+    val stars: Int,
+    val openIssues: Int,
+    val licenseSpdx: String?,
+    val isPrivate: Boolean,
+    val isArchived: Boolean,
+    val pushedAt: String,
+    val htmlUrl: String,
+    val defaultBranch: String,
+    val fetchedAtMillis: Long = System.currentTimeMillis()
+) {
+    val isHealthyOpenSource: Boolean
+        get() = !isPrivate && !isArchived && !licenseSpdx.isNullOrBlank()
+}
+
+data class SubmissionCheckItem(
+    val label: String,
+    val passed: Boolean,
+    val detail: String
+)
+
+data class SubmissionCheckResult(
+    val repoHealth: RepoHealth,
+    val latestRelease: ReleaseInfo?,
+    val releaseError: String?,
+    val checks: List<SubmissionCheckItem>
+) {
+    val passedAll: Boolean get() = checks.all { it.passed }
+}
+
+data class UpdateHistoryEntry(
+    val timestampMillis: Long,
+    val checkedCount: Int,
+    val updatesFound: Int,
+    val failedCount: Int,
+    val summary: String,
+    val updatedApps: List<String> = emptyList()
+)
+
+data class CuratedCollection(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val colorStartHex: String,
+    val colorEndHex: String,
+    val packageNames: List<String>
+)
+
 sealed class UpdateState {
     data object Idle : UpdateState()
     data object Checking : UpdateState()

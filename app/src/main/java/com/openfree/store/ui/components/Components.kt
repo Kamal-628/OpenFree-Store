@@ -131,6 +131,7 @@ fun AppRow(
     installedVersion: String?,
     isFavorite: Boolean,
     updateTag: String? = null,
+    knownLatestTag: String? = null,
     refreshKey: Int = 0,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
@@ -139,12 +140,13 @@ fun AppRow(
     val colors = LocalOpenFreeColors.current
     val isInstalled = installedVersion != null
     val hasUpdate = !updateTag.isNullOrBlank()
+    val catTint = categoryColor(app.category, colors.accent)
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, if (hasUpdate) colors.accentTeal.copy(alpha = 0.55f) else colors.cardBorder),
+        border = BorderStroke(1.dp, if (hasUpdate) colors.accentTeal.copy(alpha = 0.6f) else colors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
@@ -168,13 +170,22 @@ fun AppRow(
                     Spacer(Modifier.width(5.dp))
                     Icon(
                         imageVector = Icons.Default.Verified,
-                        contentDescription = "Verified open source",
+                        contentDescription = "Verified open-source repository",
                         tint = colors.accentTeal,
                         modifier = Modifier.size(15.dp)
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(catTint)
+                    )
                     Text(
                         text = "${app.category} • ${app.license}",
                         style = MaterialTheme.typography.bodySmall,
@@ -182,20 +193,34 @@ fun AppRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (isInstalled && !hasUpdate) {
-                        Spacer(Modifier.width(6.dp))
-                        PillBadge(
-                            text = "Installed",
-                            containerColor = colors.accentTeal.copy(alpha = 0.16f),
-                            contentColor = colors.accentTeal
-                        )
-                    } else if (hasUpdate) {
-                        Spacer(Modifier.width(6.dp))
-                        PillBadge(
-                            text = updateTag ?: "Update",
-                            containerColor = colors.accentTeal.copy(alpha = 0.2f),
-                            contentColor = colors.accentTeal
-                        )
+                }
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    when {
+                        hasUpdate -> {
+                            PillBadge(
+                                text = "Update → $updateTag",
+                                containerColor = colors.accentTeal.copy(alpha = 0.22f),
+                                contentColor = colors.accentTeal
+                            )
+                        }
+                        isInstalled -> {
+                            PillBadge(
+                                text = "Installed $installedVersion",
+                                containerColor = colors.accentTeal.copy(alpha = 0.14f),
+                                contentColor = colors.accentTeal
+                            )
+                        }
+                        !knownLatestTag.isNullOrBlank() -> {
+                            PillBadge(
+                                text = "Recommended $knownLatestTag",
+                                containerColor = colors.accent.copy(alpha = 0.16f),
+                                contentColor = colors.accent
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -312,13 +337,13 @@ fun TrustBadge(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "No spyware. No malware.",
+                        text = "Verified open-source sources",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.trustTitle,
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Trusted open-source apps, installed straight from developer GitHub releases.",
+                        text = "Public, non-archived GitHub repos — APKs install straight from the developer's release.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.trustSubtitle
                     )
@@ -335,9 +360,10 @@ fun TrustBadge(
                 Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     HorizontalDivider(color = colors.trustBorder)
                     Spacer(Modifier.height(2.dp))
-                    TrustBullet("Every catalog repository is checked in CI by verify_sources.py.")
-                    TrustBullet("APKs are never repackaged or modified — direct from GitHub releases.")
-                    TrustBullet("Source code and license are visible on every app page.")
+                    TrustBullet("CI runs scripts/verify_sources.py to verify every repo is public, active, and licensed.")
+                    TrustBullet("APKs are downloaded straight from GitHub releases — never repackaged or modified.")
+                    TrustBullet("Android enforces signing-key matching on updates; source & license are shown on every page.")
+                    TrustBullet("Note: OpenFree Store does not run a cloud antivirus scan — inspect any source repo anytime.")
                 }
             }
         }

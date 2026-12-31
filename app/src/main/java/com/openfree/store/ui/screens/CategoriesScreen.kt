@@ -129,11 +129,13 @@ fun CategoriesScreen(
             }
             items(shownApps, key = { it.packageName }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app.repo)?.tag
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
+                    knownLatestTag = knownLatestTag,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },

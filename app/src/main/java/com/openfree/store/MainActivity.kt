@@ -30,6 +30,7 @@ import com.openfree.store.model.AppSort
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.Tab
 import com.openfree.store.model.ThemeMode
+import com.openfree.store.model.UpdateHistoryEntry
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.screens.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
@@ -96,7 +97,7 @@ fun OpenFreeApp(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val apps = remember { CatalogRepository.loadCatalog(context) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.1.0" }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.2.0" }
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var selected by remember { mutableStateOf<StoreApp?>(null) }
@@ -107,6 +108,8 @@ fun OpenFreeApp(
     var searchQuery by remember { mutableStateOf("") }
 
     var favorites by remember { mutableStateOf(CatalogRepository.loadFavorites(context)) }
+    var autoCheckUpdates by remember { mutableStateOf(CatalogRepository.loadAutoCheckUpdates(context)) }
+    var updateHistory by remember { mutableStateOf(CatalogRepository.loadUpdateHistory(context)) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var installedMap by remember {
         mutableStateOf(
@@ -123,7 +126,6 @@ fun OpenFreeApp(
     var checkingAllUpdates by remember { mutableStateOf(false) }
     var lastCheckedMillis by remember { mutableLongStateOf(CatalogRepository.loadLastUpdateCheck(context)) }
 
-    // Refresh installed package versions and install permission whenever the user returns to the app.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -139,7 +141,6 @@ fun OpenFreeApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Handle system Back cleanly instead of abruptly exiting the app.
     BackHandler(enabled = selected != null || tab != Tab.Home) {
         if (selected != null) {
             selected = null
@@ -154,6 +155,16 @@ fun OpenFreeApp(
         CatalogRepository.saveFavorites(context, next)
     }
 
+    fun setAutoCheck(enabled: Boolean) {
+        autoCheckUpdates = enabled
+        CatalogRepository.saveAutoCheckUpdates(context, enabled)
+    }
+
+    fun clearHistory() {
+        CatalogRepository.clearUpdateHistory(context)
+        updateHistory = emptyList()
+    }
+
     fun launchOrOpenAppInfo(app: StoreApp) {
         if (!CatalogRepository.launchInstalledApp(context, app.packageName)) {
             Toast.makeText(context, "Opening app details...", Toast.LENGTH_SHORT).show()
@@ -161,10 +172,10 @@ fun OpenFreeApp(
         }
     }
 
-    fun checkSingleUpdate(app: StoreApp, forceRefresh: Boolean = true, onDone: (() -> Unit)? = null) {
+    fun checkSingleUpdate(app: StoreApp, forceRefresh: Boolean = true, onDone: ((UpdateState?) -> Unit)? = null) {
         val installed = installedMap[app.packageName]
         if (installed == null) {
-            onDone?.invoke()
+            onDone?.invoke(null)
             return
         }
         updateStates = updateStates + (app.packageName to UpdateState.Checking)
@@ -181,26 +192,58 @@ fun OpenFreeApp(
             }
             mainHandler.post {
                 updateStates = updateStates + (app.packageName to result)
-                onDone?.invoke()
+                onDone?.invoke(result)
             }
         }
     }
 
-    fun checkAllUpdates() {
+    fun checkAllUpdates(forceRefresh: Boolean = true) {
         val targets = apps.filter { it.packageName in installedMap }
         if (targets.isEmpty() || checkingAllUpdates) return
         checkingAllUpdates = true
         var remaining = targets.size
+        val foundNames = mutableListOf<String>()
+        var failCount = 0
+
         targets.forEach { app ->
-            checkSingleUpdate(app, forceRefresh = true) {
+            checkSingleUpdate(app, forceRefresh = forceRefresh) { state ->
+                when (state) {
+                    is UpdateState.UpdateAvailable -> foundNames += "${app.name} ${state.release.tag}"
+                    is UpdateState.Failed -> failCount++
+                    else -> Unit
+                }
                 remaining--
                 if (remaining <= 0) {
                     checkingAllUpdates = false
                     val now = System.currentTimeMillis()
                     lastCheckedMillis = now
                     CatalogRepository.saveLastUpdateCheck(context, now)
+                    val summary = when {
+                        foundNames.isNotEmpty() -> "${foundNames.size} ${if (foundNames.size == 1) "update" else "updates"} found"
+                        failCount == targets.size -> "Check failed ($failCount errors)"
+                        failCount > 0 -> "Checked ${targets.size} ($failCount failed)"
+                        else -> "All ${targets.size} installed apps up to date"
+                    }
+                    updateHistory = CatalogRepository.appendUpdateHistory(
+                        context,
+                        UpdateHistoryEntry(
+                            timestampMillis = now,
+                            checkedCount = targets.size,
+                            updatesFound = foundNames.size,
+                            failedCount = failCount,
+                            summary = summary,
+                            updatedApps = foundNames.toList()
+                        )
+                    )
                 }
             }
+        }
+    }
+
+    // Optional startup update check (off by default to preserve GitHub API quota)
+    LaunchedEffect(Unit) {
+        if (autoCheckUpdates && installedMap.isNotEmpty()) {
+            checkAllUpdates(forceRefresh = false)
         }
     }
 
@@ -282,6 +325,7 @@ fun OpenFreeApp(
                             installedMap = installedMap,
                             favorites = favorites,
                             updateStates = updateStates,
+                            updatesCount = updatesCount,
                             category = homeCategory,
                             sort = homeSort,
                             refreshKey = refreshKey,
@@ -290,6 +334,7 @@ fun OpenFreeApp(
                             onToggleFavorite = ::toggleFavorite,
                             onOpenSettings = { showSettings = true },
                             onOpenSearch = { tab = Tab.Search },
+                            onOpenUpdates = { tab = Tab.Updates },
                             onApp = { selected = it },
                             onPrimaryAction = ::launchOrOpenAppInfo
                         )
@@ -320,12 +365,16 @@ fun OpenFreeApp(
                             installedMap = installedMap,
                             favorites = favorites,
                             updateStates = updateStates,
+                            updateHistory = updateHistory,
                             checkingAll = checkingAllUpdates,
                             lastCheckedMillis = lastCheckedMillis,
+                            autoCheckUpdates = autoCheckUpdates,
                             canInstallPackages = canInstallPackages,
                             refreshKey = refreshKey,
-                            onCheckAll = ::checkAllUpdates,
+                            onCheckAll = { checkAllUpdates(forceRefresh = true) },
                             onCheckSingle = { app -> checkSingleUpdate(app, forceRefresh = true) },
+                            onToggleAutoCheck = ::setAutoCheck,
+                            onClearHistory = ::clearHistory,
                             onToggleFavorite = ::toggleFavorite,
                             onBrowseHome = { tab = Tab.Home },
                             onApp = { selected = it },
@@ -341,10 +390,14 @@ fun OpenFreeApp(
     if (showSettings) {
         SettingsSheet(
             themeMode = themeMode,
+            autoCheckUpdates = autoCheckUpdates,
             canInstallPackages = canInstallPackages,
             appVersionName = appVersionName,
             favoritesCount = favorites.size,
+            historyCount = updateHistory.size,
             onThemeChange = onThemeChange,
+            onToggleAutoCheck = ::setAutoCheck,
+            onClearHistory = ::clearHistory,
             onDismiss = { showSettings = false }
         )
     }

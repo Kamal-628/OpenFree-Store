@@ -1,14 +1,17 @@
 package com.openfree.store.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -16,7 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openfree.store.data.CatalogRepository
+import com.openfree.store.data.CatalogUtils
 import com.openfree.store.model.StoreApp
+import com.openfree.store.model.UpdateHistoryEntry
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.AppRow
 import com.openfree.store.ui.components.EmptyState
@@ -32,12 +37,16 @@ fun UpdatesScreen(
     installedMap: Map<String, String>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
+    updateHistory: List<UpdateHistoryEntry>,
     checkingAll: Boolean,
     lastCheckedMillis: Long,
+    autoCheckUpdates: Boolean,
     canInstallPackages: Boolean,
     refreshKey: Int,
     onCheckAll: () -> Unit,
     onCheckSingle: (StoreApp) -> Unit,
+    onToggleAutoCheck: (Boolean) -> Unit,
+    onClearHistory: () -> Unit,
     onToggleFavorite: (String) -> Unit,
     onBrowseHome: () -> Unit,
     onApp: (StoreApp) -> Unit,
@@ -45,6 +54,9 @@ fun UpdatesScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalOpenFreeColors.current
+    var showHistory by remember { mutableStateOf(false) }
+    var expandedChangelogs by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     val installedApps = apps.filter { it.packageName in installedMap }
         .sortedWith(
             compareByDescending<StoreApp> { updateStates[it.packageName] is UpdateState.UpdateAvailable }
@@ -145,15 +157,109 @@ fun UpdatesScreen(
                         Spacer(Modifier.height(10.dp))
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
-                    if (lastCheckedMillis > 0L) {
-                        Spacer(Modifier.height(8.dp))
-                        val formatted = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                            .format(Date(lastCheckedMillis))
-                        Text(
-                            text = "Last checked: $formatted",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-check on launch", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                            Text(
+                                text = if (lastCheckedMillis > 0L) {
+                                    "Last checked: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                        .format(Date(lastCheckedMillis))
+                                } else {
+                                    "Uses GitHub API (off by default to save quota)"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textMuted
+                            )
+                        }
+                        Switch(
+                            checked = autoCheckUpdates,
+                            onCheckedChange = onToggleAutoCheck
                         )
+                    }
+                }
+            }
+        }
+
+        // Update History Card
+        if (updateHistory.isNotEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showHistory = !showHistory },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.History, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Update check history", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                                Text(
+                                    text = "${updateHistory.size} recent ${if (updateHistory.size == 1) "check" else "checks"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted
+                                )
+                            }
+                            Icon(
+                                if (showHistory) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (showHistory) "Hide history" else "Show history",
+                                tint = colors.textMuted
+                            )
+                        }
+                        AnimatedVisibility(visible = showHistory) {
+                            Column(
+                                modifier = Modifier.padding(top = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HorizontalDivider(color = colors.cardBorder)
+                                updateHistory.take(8).forEach { entry ->
+                                    val dateStr = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                                        .format(Date(entry.timestampMillis))
+                                    Column {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = entry.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (entry.updatesFound > 0) colors.accentTeal else colors.textPrimary
+                                            )
+                                            Text(dateStr, style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+                                        }
+                                        if (entry.updatedApps.isNotEmpty()) {
+                                            Text(
+                                                text = entry.updatedApps.joinToString(", "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onClearHistory,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteSweep, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Clear history", fontSize = 12.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -173,12 +279,14 @@ fun UpdatesScreen(
             items(installedApps, key = { it.packageName }) { app ->
                 val state = updateStates[app.packageName] ?: UpdateState.Idle
                 val installedVer = installedMap[app.packageName]
+                val cachedTag = CatalogRepository.getCachedRelease(app.repo)?.tag
                 Column {
                     AppRow(
                         app = app,
                         installedVersion = installedVer,
                         isFavorite = app.packageName in favorites,
                         updateTag = (state as? UpdateState.UpdateAvailable)?.release?.tag,
+                        knownLatestTag = cachedTag,
                         refreshKey = refreshKey,
                         onToggleFavorite = { onToggleFavorite(app.packageName) },
                         onClick = { onApp(app) },
@@ -198,13 +306,75 @@ fun UpdatesScreen(
                             }
                         }
                         is UpdateState.UpdateAvailable -> {
-                            Text(
-                                text = "Update available: ${state.installedVersion} → ${state.release.tag}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accentTeal,
-                                modifier = Modifier.padding(start = 28.dp, end = 16.dp, bottom = 6.dp)
-                            )
+                            val isExpanded = app.packageName in expandedChangelogs
+                            val notes = remember(state.release.body) {
+                                CatalogUtils.stripMarkdownLite(state.release.body).take(700)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.trustBg,
+                                border = BorderStroke(1.dp, colors.trustBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 4.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Update available: ${state.installedVersion} → ${state.release.tag}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.accentTeal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (notes.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    expandedChangelogs = if (isExpanded) {
+                                                        expandedChangelogs - app.packageName
+                                                    } else {
+                                                        expandedChangelogs + app.packageName
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                            ) {
+                                                Text(if (isExpanded) "Hide notes" else "What's new", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                    state.release.recommendedAsset?.let { rec ->
+                                        Text(
+                                            text = "Recommended APK: ${rec.name} (${CatalogUtils.formatBytes(rec.sizeBytes)})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.trustSubtitle
+                                        )
+                                    }
+                                    AnimatedVisibility(visible = isExpanded && notes.isNotBlank()) {
+                                        Column(modifier = Modifier.padding(top = 8.dp)) {
+                                            HorizontalDivider(color = colors.trustBorder)
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = notes,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.trustSubtitle,
+                                                lineHeight = 18.sp
+                                            )
+                                            TextButton(
+                                                onClick = { CatalogRepository.openUrl(context, state.release.pageUrl) },
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(14.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Full release notes on GitHub", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         is UpdateState.UpToDate -> {
                             Text(
