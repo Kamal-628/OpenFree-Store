@@ -68,8 +68,12 @@ fun HomeScreen(
     onPrimaryAction: (StoreApp) -> Unit
 ) {
     val colors = LocalOpenFreeColors.current
-    val baseCategories = remember(apps) { apps.map { it.category }.distinct() }
+    val baseCategories = remember(apps) { apps.map { it.category }.distinct().sorted() }
     val collections = remember { CatalogUtils.curatedCollections }
+    val collectionCounts = remember(apps, collections) {
+        val pkgSet = apps.map { it.packageName }.toSet()
+        collections.associate { col -> col.id to col.packageNames.count { it in pkgSet } }
+    }
     var activeCollection by remember { mutableStateOf<CuratedCollection?>(null) }
 
     val chipItems = remember(baseCategories, favorites, installedMap, cachedApksMap) {
@@ -96,15 +100,19 @@ fun HomeScreen(
                 else -> apps.filter { it.category == effectiveCategory }
             }
         }
-        when (sort) {
-            AppSort.Featured -> base.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
-            AppSort.NameAsc -> base.sortedBy { it.name.lowercase() }
-            AppSort.NameDesc -> base.sortedByDescending { it.name.lowercase() }
-            AppSort.Category -> base.sortedWith(compareBy<StoreApp> { it.category }.thenBy { it.name })
-        }
+        CatalogUtils.sortApps(base, sort)
     }
 
-    val featured = remember(apps) { apps.filter { it.featured } }
+    val featured = remember(apps) {
+        apps.filter { it.featured }.sortedByDescending { it.stars }.take(12)
+    }
+    val recentApps = remember(apps, recentlyViewed) {
+        if (recentlyViewed.isEmpty()) emptyList()
+        else {
+            val byPkg = apps.associateBy { it.packageName }
+            recentlyViewed.mapNotNull { byPkg[it] }
+        }
+    }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -285,7 +293,6 @@ fun HomeScreen(
         }
 
         // Recently Viewed Strip
-        val recentApps = recentlyViewed.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
         if (recentApps.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(6.dp))
@@ -343,17 +350,21 @@ fun HomeScreen(
             ) {
                 items(collections, key = { it.id }) { col ->
                     val isSelected = activeCollection?.id == col.id
-                    val count = apps.count { it.packageName in col.packageNames }
+                    val count = collectionCounts[col.id] ?: 0
                     val cStart = parseHex(col.colorStartHex, colors.accent)
                     val cEnd = parseHex(col.colorEndHex, colors.accentTeal)
+                    val colInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Surface(
                         onClick = {
                             activeCollection = if (isSelected) null else col
                         },
+                        interactionSource = colInteraction,
                         shape = RoundedCornerShape(22.dp),
                         border = if (isSelected) BorderStroke(2.dp, Color.White) else null,
                         color = Color.Transparent,
-                        modifier = Modifier.width(220.dp)
+                        modifier = Modifier
+                            .width(220.dp)
+                            .pressScale(colInteraction, pressedScale = 0.96f)
                     ) {
                         Box(
                             modifier = Modifier
@@ -430,13 +441,17 @@ fun HomeScreen(
                     items(featured, key = { "feat_${it.packageName}" }) { app ->
                         val isFav = app.packageName in favorites
                         val isInstalled = app.packageName in installedMap
-                        val cachedTag = CatalogRepository.getCachedRelease(app.repo)?.tag
+                        val cachedTag = CatalogRepository.getCachedRelease(app)?.tag
+                        val featInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Surface(
                             onClick = { onApp(app) },
+                            interactionSource = featInteraction,
                             shape = RoundedCornerShape(22.dp),
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.cardBorder),
-                            modifier = Modifier.width(172.dp)
+                            modifier = Modifier
+                                .width(172.dp)
+                                .pressScale(featInteraction, pressedScale = 0.96f)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -484,6 +499,18 @@ fun HomeScreen(
                                         containerColor = colors.accent.copy(alpha = 0.16f),
                                         contentColor = colors.accent
                                     )
+                                    app.stars > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = buildString {
+                                                append(CatalogUtils.formatCount(app.stars))
+                                                if (app.latestDownloads > 0) append(" • ↓ ${CatalogUtils.formatCount(app.latestDownloads)}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted
+                                        )
+                                    }
                                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -595,9 +622,9 @@ fun HomeScreen(
                 )
             }
         } else {
-            items(filtered, key = { it.packageName }) { app ->
+            items(filtered, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
-                val knownLatestTag = CatalogRepository.getCachedRelease(app.repo)?.tag
+                val knownLatestTag = CatalogRepository.getCachedRelease(app)?.tag
                 val cachedApk = cachedApksMap[app.packageName]
                 AppRow(
                     app = app,
@@ -611,7 +638,8 @@ fun HomeScreen(
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
                     onCancelDownload = { onCancelDownload(app.packageName) },
-                    onPrimaryAction = { onPrimaryAction(app) }
+                    onPrimaryAction = { onPrimaryAction(app) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }

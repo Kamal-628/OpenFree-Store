@@ -39,10 +39,17 @@ fun CategoriesScreen(
 ) {
     val colors = LocalOpenFreeColors.current
     val categories = remember(apps) { apps.map { it.category }.distinct().sorted() }
+    val categoryCounts = remember(apps) { apps.groupingBy { it.category }.eachCount() }
+    val installedByCat = remember(apps, installedMap) {
+        apps.filter { it.packageName in installedMap }.groupingBy { it.category }.eachCount()
+    }
     var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull().orEmpty()) }
     val rows = remember(categories) { categories.chunked(2) }
     val shownApps = remember(apps, selectedCategory) {
-        apps.filter { it.category == selectedCategory }.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+        com.openfree.store.data.CatalogUtils.sortApps(
+            apps.filter { it.category == selectedCategory },
+            com.openfree.store.model.AppSort.Featured
+        )
     }
 
     LazyColumn(
@@ -57,7 +64,7 @@ fun CategoriesScreen(
         }
 
         // Responsive 2-column grid rendered directly inside the unified LazyColumn (no nested fixed height)
-        items(rows) { pair ->
+        items(rows, key = { it.joinToString("|") }) { pair ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -65,19 +72,23 @@ fun CategoriesScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 pair.forEach { cat ->
-                    val count = apps.count { it.category == cat }
-                    val installedCount = apps.count { it.category == cat && it.packageName in installedMap }
+                    val count = categoryCounts[cat] ?: 0
+                    val installedCount = installedByCat[cat] ?: 0
                     val isSelected = selectedCategory == cat
                     val tint = categoryColor(cat, colors.accent)
+                    val catInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Surface(
                         onClick = { selectedCategory = cat },
+                        interactionSource = catInteraction,
                         shape = RoundedCornerShape(20.dp),
                         color = if (isSelected) tint else colors.surface,
                         border = BorderStroke(
                             width = if (isSelected) 1.5.dp else 1.dp,
                             color = if (isSelected) tint else colors.cardBorder
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .pressScale(catInteraction, pressedScale = 0.96f)
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
@@ -132,9 +143,9 @@ fun CategoriesScreen(
                     subtitle = "${shownApps.size} open-source ${if (shownApps.size == 1) "app" else "apps"}"
                 )
             }
-            items(shownApps, key = { it.packageName }) { app ->
+            items(shownApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
-                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app.repo)?.tag
+                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app)?.tag
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
@@ -147,7 +158,8 @@ fun CategoriesScreen(
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
                     onCancelDownload = { onCancelDownload(app.packageName) },
-                    onPrimaryAction = { onPrimaryAction(app) }
+                    onPrimaryAction = { onPrimaryAction(app) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }

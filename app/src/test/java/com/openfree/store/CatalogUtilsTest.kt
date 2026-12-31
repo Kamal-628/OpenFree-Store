@@ -219,8 +219,9 @@ class CatalogUtilsTest {
         val file = candidates.firstOrNull { it.exists() }
             ?: error("catalog.json not found from working directory")
         val arr = JSONArray(file.readText())
-        assertTrue("Catalog should contain apps", arr.length() >= 20)
+        assertTrue("Catalog should contain at least 100 verified apps, got ${arr.length()}", arr.length() >= 100)
         val seenPkgs = mutableSetOf<String>()
+        val seenRepos = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val name = obj.getString("name")
@@ -228,7 +229,8 @@ class CatalogUtilsTest {
             val repo = obj.getString("repo")
             val color = obj.getString("color")
             assertTrue("Name blank at index $i", name.isNotBlank())
-            assertTrue("Duplicate packageName: $pkg", seenPkgs.add(pkg))
+            assertTrue("Duplicate packageName: $pkg", seenPkgs.add(pkg.lowercase()))
+            assertTrue("Duplicate repo: $repo", seenRepos.add(repo.lowercase()))
             assertTrue("Invalid repo slug for $name: $repo", CatalogUtils.validateRepoSlug(repo))
             assertTrue("Invalid hex color for $name: $color", Regex("^#[0-9A-Fa-f]{6}$").matches(color))
             val iconUrl = obj.optString("iconUrl", "")
@@ -240,7 +242,7 @@ class CatalogUtilsTest {
         CatalogUtils.curatedCollections.forEach { col ->
             assertTrue("Collection ${col.id} should not be empty", col.packageNames.isNotEmpty())
             col.packageNames.forEach { pkg ->
-                assertTrue("Collection ${col.id} references missing package $pkg", pkg in seenPkgs)
+                assertTrue("Collection ${col.id} references missing package $pkg", pkg.lowercase() in seenPkgs)
             }
         }
     }
@@ -442,5 +444,35 @@ class CatalogUtilsTest {
 
         assertEquals(null, CatalogUtils.parseUserBackupJson("not json"))
         assertEquals(null, CatalogUtils.parseUserBackupJson("{\"unrelated\": 123}"))
+    }
+
+    @Test
+    fun sortApps_ordersByStarsDownloadsNameAndCategory() {
+        val a = StoreApp("Alpha", "p.a", "o/a", "Tools", "d", "MIT", featured = false, "#000000", stars = 100, latestDownloads = 5000)
+        val b = StoreApp("Beta", "p.b", "o/b", "Media", "d", "GPL-3.0", featured = true, "#000000", stars = 500, latestDownloads = 200)
+        val c = StoreApp("Gamma", "p.c", "o/c", "Media", "d", "Apache-2.0", featured = false, "#000000", stars = 2000, latestDownloads = 1000)
+        val list = listOf(a, b, c)
+
+        assertEquals(listOf("p.b", "p.c", "p.a"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.Featured).map { it.packageName })
+        assertEquals(listOf("p.c", "p.b", "p.a"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.MostStarred).map { it.packageName })
+        assertEquals(listOf("p.a", "p.c", "p.b"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.MostDownloaded).map { it.packageName })
+        assertEquals(listOf("p.a", "p.b", "p.c"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.NameAsc).map { it.packageName })
+        assertEquals(listOf("p.c", "p.b", "p.a"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.NameDesc).map { it.packageName })
+        assertEquals(listOf("p.c", "p.b", "p.a"), CatalogUtils.sortApps(list, com.openfree.store.model.AppSort.Category).map { it.packageName })
+    }
+
+    @Test
+    fun multiSourceStoreApp_resolvesLabelAndCacheKey() {
+        val gh = StoreApp("NewPipe", "org.schabi.newpipe", "TeamNewPipe/NewPipe", "Media", "d", "GPL-3.0", true, "#E53935")
+        val fd = StoreApp("Aurora Store", "com.aurora.store", "whyorean/AuroraStore", "Tools", "d", "GPL-3.0", true, "#1565C0", sourceType = "fdroid")
+        val gl = StoreApp("BT Remote", "com.atharok.btremote", "Atharok/BtRemote", "Tools", "d", "GPL-3.0", false, "#00897B", sourceType = "gitlab", sourceUrl = "Atharok/BtRemote")
+        val cb = StoreApp("Transistor", "org.y20k.transistor", "y20k/transistor", "Media", "d", "MIT", false, "#E53935", sourceType = "codeberg", sourceUrl = "y20k/transistor")
+
+        assertEquals("GitHub", gh.sourceLabel)
+        assertEquals("TeamNewPipe/NewPipe", gh.releaseCacheKey)
+        assertEquals("F-Droid", fd.sourceLabel)
+        assertEquals("fdroid:com.aurora.store:whyorean/AuroraStore", fd.releaseCacheKey)
+        assertEquals("GitLab", gl.sourceLabel)
+        assertEquals("Codeberg", cb.sourceLabel)
     }
 }

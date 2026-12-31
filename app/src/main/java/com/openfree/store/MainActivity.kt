@@ -120,13 +120,13 @@ fun OpenFreeApp(
     val animationsEnabled = rememberAnimationsEnabled()
 
     val apps = remember { CatalogRepository.loadCatalog(context) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.3.0" }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.0" }
     val appVersionCode = remember {
         try {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             PackageInfoCompat.getLongVersionCode(info).toInt()
         } catch (_: Exception) {
-            4
+            5
         }
     }
 
@@ -300,7 +300,7 @@ fun OpenFreeApp(
         val installedVer = installedMap[app.packageName]
         val cached = cachedApksMap[app.packageName]
         val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
-        val latestTag = upd?.release?.tag ?: CatalogRepository.getCachedRelease(app.repo)?.tag
+        val latestTag = upd?.release?.tag ?: CatalogRepository.getCachedRelease(app)?.tag
         val mode = CatalogUtils.resolveInstallActionMode(
             installedVersion = installedVer,
             cachedTag = cached?.tag,
@@ -413,7 +413,7 @@ fun OpenFreeApp(
         updateStates = updateStates + (app.packageName to UpdateState.Checking)
         thread(name = "openfree-upd-${app.packageName}") {
             val result = try {
-                val rel = CatalogRepository.fetchLatestRelease(app.repo, forceRefresh = forceRefresh)
+                val rel = CatalogRepository.fetchLatestRelease(app, forceRefresh = forceRefresh)
                 if (CatalogUtils.isNewer(rel.tag, installed)) {
                     UpdateState.UpdateAvailable(installed, rel)
                 } else {

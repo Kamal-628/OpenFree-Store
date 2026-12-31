@@ -10,8 +10,25 @@ data class StoreApp(
     val featured: Boolean,
     val color: String,
     val iconUrl: String = "",
-    val avatarUrl: String = ""
-)
+    val avatarUrl: String = "",
+    val stars: Int = 0,
+    val latestDownloads: Int = 0,
+    val sourceType: String = "github",
+    val sourceUrl: String = ""
+) {
+    val sourceLabel: String
+        get() = when (sourceType.lowercase()) {
+            "fdroid" -> "F-Droid"
+            "izzyondroid" -> "IzzyOnDroid"
+            "gitlab" -> "GitLab"
+            "codeberg" -> "Codeberg"
+            "direct" -> "Official site"
+            else -> "GitHub"
+        }
+
+    val releaseCacheKey: String
+        get() = if (sourceType == "github") repo else "$sourceType:$packageName:$repo"
+}
 
 data class ReleaseAsset(
     val name: String,
@@ -139,6 +156,8 @@ sealed class DownloadState {
 
 enum class AppSort(val label: String) {
     Featured("Featured"),
+    MostStarred("Most starred"),
+    MostDownloaded("Most downloaded"),
     NameAsc("A–Z"),
     NameDesc("Z–A"),
     Category("Category")

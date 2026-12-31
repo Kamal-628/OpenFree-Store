@@ -209,17 +209,18 @@ object DownloadInstaller {
                 if (preferredAsset != null) {
                     chosenAsset = preferredAsset
                     releaseTag = knownReleaseTag?.takeIf { it.isNotBlank() }
-                        ?: CatalogRepository.getCachedRelease(app.repo)?.tag
+                        ?: CatalogRepository.getCachedRelease(app)?.tag
                         ?: "latest"
-                    fallbackPage = "https://github.com/${app.repo}/releases/latest"
+                    fallbackPage = CatalogRepository.getCachedRelease(app)?.pageUrl
+                        ?: "https://github.com/${app.repo}/releases/latest"
                 } else {
-                    val rel = CatalogRepository.fetchLatestRelease(app.repo)
+                    val rel = CatalogRepository.fetchLatestRelease(app)
                     releaseTag = rel.tag
                     fallbackPage = rel.pageUrl
                     chosenAsset = rel.recommendedAsset ?: run {
                         emit(
                             DownloadState.Failed(
-                                "No APK asset found in ${rel.tag}. You can view the release on GitHub.",
+                                "No APK asset found in ${rel.tag} (${app.sourceLabel}).",
                                 fallbackUrl = rel.pageUrl
                             )
                         )

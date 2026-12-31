@@ -94,7 +94,11 @@ object CatalogRepository {
                 featured = o.optBoolean("featured", false),
                 color = o.optString("color", "#7C4DFF").trim(),
                 iconUrl = o.optString("iconUrl", "").trim(),
-                avatarUrl = o.optString("avatarUrl", "").trim()
+                avatarUrl = o.optString("avatarUrl", "").trim(),
+                stars = o.optInt("stars", 0).coerceAtLeast(0),
+                latestDownloads = o.optInt("latestDownloads", 0).coerceAtLeast(0),
+                sourceType = o.optString("sourceType", "github").trim().ifBlank { "github" },
+                sourceUrl = o.optString("sourceUrl", "").trim()
             )
         }
     } catch (_: Exception) {
@@ -123,24 +127,40 @@ object CatalogRepository {
 
     fun getCachedRelease(repo: String): ReleaseInfo? = releaseCache[repo]
 
+    fun getCachedRelease(app: StoreApp): ReleaseInfo? =
+        releaseCache[app.releaseCacheKey] ?: releaseCache[app.repo]
+
     fun getCachedRepoHealth(repo: String): RepoHealth? = repoHealthCache[repo]
 
-    private fun githubGet(url: String): String {
+    @Volatile private var githubRateLimitedUntilMs = 0L
+
+    private fun httpGet(url: String, accept: String = "application/json"): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "OpenFree-Store")
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", accept)
+            setRequestProperty("User-Agent", "OpenFree-Store/1.4")
             connectTimeout = 15_000
             readTimeout = 15_000
         }
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
+                if ((code == 403 || code == 429) && url.contains("api.github.com")) {
+                    val resetEpoch = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+                    val retryAfter = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                    val now = System.currentTimeMillis()
+                    githubRateLimitedUntilMs = when {
+                        retryAfter != null && retryAfter > 0 -> now + (retryAfter * 1000L).coerceAtMost(10 * 60_000L)
+                        resetEpoch != null && resetEpoch * 1000L > now -> (resetEpoch * 1000L).coerceAtMost(now + 10 * 60_000L)
+                        else -> now + 2 * 60_000L
+                    }
+                }
                 val friendly = when (code) {
-                    403, 429 -> "GitHub rate limit reached. Please try again in a few minutes."
-                    404 -> "Repository or release not found on GitHub."
-                    in 500..599 -> "GitHub is temporarily unavailable (HTTP $code)."
-                    else -> "GitHub returned HTTP $code."
+                    403, 429 -> "Rate limit reached. Using cached data if available; try again in a few minutes."
+                    404 -> "Repository or release not found."
+                    in 500..599 -> "Server is temporarily unavailable (HTTP $code)."
+                    else -> "Server returned HTTP $code."
                 }
                 throw IOException(friendly)
             }
@@ -148,10 +168,17 @@ object CatalogRepository {
         } catch (e: UnknownHostException) {
             throw IOException("No internet connection. Check your network and retry.", e)
         } catch (e: SocketTimeoutException) {
-            throw IOException("Connection timed out while contacting GitHub.", e)
+            throw IOException("Connection timed out.", e)
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun githubGet(url: String): String {
+        if (System.currentTimeMillis() < githubRateLimitedUntilMs) {
+            throw IOException("GitHub rate limit cooldown active. Please try again in a few minutes.")
+        }
+        return httpGet(url, accept = "application/vnd.github+json")
     }
 
     /** Fetch real public GitHub repository metadata (stars, license, archival status, activity). */
@@ -231,6 +258,196 @@ object CatalogRepository {
         releaseCache[repo] = info
         persistReleaseCache()
         return info
+    }
+
+    /** Multi-source release fetcher supporting GitHub, F-Droid, IzzyOnDroid, GitLab, Codeberg, and official direct APKs. */
+    fun fetchLatestRelease(app: StoreApp, forceRefresh: Boolean = false): ReleaseInfo {
+        if (app.sourceType.equals("github", ignoreCase = true)) {
+            return fetchLatestRelease(app.repo, forceRefresh = forceRefresh)
+        }
+        val key = app.releaseCacheKey
+        if (!forceRefresh) {
+            val cached = releaseCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.fetchedAtMillis < RELEASE_CACHE_TTL_MS) {
+                return cached
+            }
+        }
+        val info = try {
+            when (app.sourceType.lowercase()) {
+                "fdroid" -> fetchFdroidRelease(
+                    apiUrl = "https://f-droid.org/api/v1/packages/${Uri.encode(app.packageName)}",
+                    repoBase = "https://f-droid.org/repo",
+                    pageUrl = "https://f-droid.org/packages/${app.packageName}/",
+                    packageName = app.packageName,
+                    channelLabel = "F-Droid official signed repository"
+                )
+                "izzyondroid" -> fetchFdroidRelease(
+                    apiUrl = "https://apt.izzysoft.de/fdroid/api/v1/packages/${Uri.encode(app.packageName)}",
+                    repoBase = "https://apt.izzysoft.de/fdroid/repo",
+                    pageUrl = "https://apt.izzysoft.de/fdroid/index/apk/${app.packageName}",
+                    packageName = app.packageName,
+                    channelLabel = "IzzyOnDroid official F-Droid repository"
+                )
+                "gitlab" -> fetchGitlabRelease(app)
+                "codeberg" -> fetchCodebergRelease(app)
+                "direct" -> fetchDirectRelease(app)
+                else -> fetchLatestRelease(app.repo, forceRefresh = forceRefresh)
+            }
+        } catch (e: Exception) {
+            val stale = releaseCache[key]
+            if (!forceRefresh && stale != null) return stale
+            throw e
+        }
+        releaseCache[key] = info
+        persistReleaseCache()
+        return info
+    }
+
+    private fun fetchFdroidRelease(
+        apiUrl: String,
+        repoBase: String,
+        pageUrl: String,
+        packageName: String,
+        channelLabel: String
+    ): ReleaseInfo {
+        val json = JSONObject(httpGet(apiUrl))
+        val pkgs = json.optJSONArray("packages") ?: JSONArray()
+        if (pkgs.length() == 0) throw IOException("No published builds found on $channelLabel.")
+        val latest = pkgs.getJSONObject(0)
+        val vc = latest.optLong("versionCode", 0L)
+        val vn = latest.optString("versionName", vc.toString()).ifBlank { vc.toString() }
+        val addedMs = latest.optLong("added", 0L)
+        val publishedAt = if (addedMs > 0L) {
+            java.time.Instant.ofEpochMilli(addedMs).toString()
+        } else ""
+        val apkName = "${packageName}_${vc}.apk"
+        val apkUrl = "$repoBase/$apkName"
+        val asset = ReleaseAsset(
+            name = apkName,
+            downloadUrl = apkUrl,
+            sizeBytes = 0L,
+            downloadCount = 0,
+            score = apkScoreForDevice(apkName),
+            isRecommended = true
+        )
+        return ReleaseInfo(
+            tag = vn,
+            releaseName = "$vn ($channelLabel)",
+            body = "Published via $channelLabel (versionCode $vc). Package ID: $packageName.",
+            publishedAt = publishedAt,
+            pageUrl = pageUrl,
+            assets = listOf(asset),
+            fetchedAtMillis = System.currentTimeMillis()
+        )
+    }
+
+    private fun fetchGitlabRelease(app: StoreApp): ReleaseInfo {
+        val slug = app.sourceUrl
+            .ifBlank { app.repo }
+            .removePrefix("https://gitlab.com/")
+            .removePrefix("http://gitlab.com/")
+            .trim('/')
+        val encoded = java.net.URLEncoder.encode(slug, "UTF-8")
+        val arr = JSONArray(httpGet("https://gitlab.com/api/v4/projects/$encoded/releases?per_page=5"))
+        for (i in 0 until arr.length()) {
+            val rel = arr.optJSONObject(i) ?: continue
+            val links = rel.optJSONObject("assets")?.optJSONArray("links") ?: JSONArray()
+            val rawAssets = mutableListOf<ReleaseAsset>()
+            for (j in 0 until links.length()) {
+                val l = links.optJSONObject(j) ?: continue
+                val url = l.optString("direct_asset_url").ifBlank { l.optString("url") }.trim()
+                val name = l.optString("name").ifBlank { url.substringAfterLast('/') }.trim()
+                if ((name.endsWith(".apk", ignoreCase = true) || url.endsWith(".apk", ignoreCase = true)) && url.startsWith("https://")) {
+                    val finalName = if (name.endsWith(".apk", ignoreCase = true)) name else "$name.apk"
+                    rawAssets += ReleaseAsset(
+                        name = finalName,
+                        downloadUrl = url,
+                        sizeBytes = 0L,
+                        downloadCount = 0,
+                        score = apkScoreForDevice(finalName),
+                        isRecommended = false
+                    )
+                }
+            }
+            if (rawAssets.isNotEmpty()) {
+                val scored = rawAssets.sortedWith(compareByDescending<ReleaseAsset> { it.score }.thenBy { it.name })
+                    .mapIndexed { idx, a -> a.copy(isRecommended = idx == 0) }
+                val tag = rel.optString("tag_name", "latest").ifBlank { "latest" }
+                return ReleaseInfo(
+                    tag = tag,
+                    releaseName = rel.optString("name", tag).trim(),
+                    body = rel.optString("description", "").trim(),
+                    publishedAt = rel.optString("released_at", "").trim(),
+                    pageUrl = rel.optJSONObject("_links")?.optString("self")
+                        ?.takeIf { it.startsWith("https://") }
+                        ?: "https://gitlab.com/$slug/-/releases",
+                    assets = scored,
+                    fetchedAtMillis = System.currentTimeMillis()
+                )
+            }
+        }
+        throw IOException("No APK release found on GitLab for $slug.")
+    }
+
+    private fun fetchCodebergRelease(app: StoreApp): ReleaseInfo {
+        val slug = app.sourceUrl
+            .ifBlank { app.repo }
+            .removePrefix("https://codeberg.org/")
+            .removePrefix("http://codeberg.org/")
+            .trim('/')
+        val json = JSONObject(httpGet("https://codeberg.org/api/v1/repos/$slug/releases/latest"))
+        val assetsArr = json.optJSONArray("assets") ?: JSONArray()
+        val rawAssets = mutableListOf<ReleaseAsset>()
+        for (i in 0 until assetsArr.length()) {
+            val a = assetsArr.optJSONObject(i) ?: continue
+            val n = a.optString("name").trim()
+            val url = a.optString("browser_download_url").trim()
+            if (n.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
+                rawAssets += ReleaseAsset(
+                    name = n,
+                    downloadUrl = url,
+                    sizeBytes = a.optLong("size", 0L),
+                    downloadCount = a.optInt("download_count", 0),
+                    score = apkScoreForDevice(n),
+                    isRecommended = false
+                )
+            }
+        }
+        val scored = rawAssets.sortedWith(compareByDescending<ReleaseAsset> { it.score }.thenBy { it.name })
+            .mapIndexed { idx, a -> a.copy(isRecommended = idx == 0) }
+        return ReleaseInfo(
+            tag = json.optString("tag_name", "latest").ifBlank { "latest" },
+            releaseName = json.optString("name", "").trim(),
+            body = json.optString("body", "").trim(),
+            publishedAt = json.optString("published_at", "").trim(),
+            pageUrl = json.optString("html_url", "https://codeberg.org/$slug/releases"),
+            assets = scored,
+            fetchedAtMillis = System.currentTimeMillis()
+        )
+    }
+
+    private fun fetchDirectRelease(app: StoreApp): ReleaseInfo {
+        val url = app.sourceUrl.trim()
+        if (!url.startsWith("https://")) throw IOException("No valid HTTPS download URL configured.")
+        val fileName = CatalogUtils.sanitizeApkFileName(url.substringAfterLast('/'), app.packageName)
+        return ReleaseInfo(
+            tag = "latest",
+            releaseName = "${app.name} (Official site)",
+            body = "Direct HTTPS APK from the project's official distribution channel.",
+            publishedAt = "",
+            pageUrl = url,
+            assets = listOf(
+                ReleaseAsset(
+                    name = fileName,
+                    downloadUrl = url,
+                    sizeBytes = 0L,
+                    downloadCount = 0,
+                    score = apkScoreForDevice(fileName),
+                    isRecommended = true
+                )
+            ),
+            fetchedAtMillis = System.currentTimeMillis()
+        )
     }
 
     /** Run live trust & release verification for an app submission candidate. */

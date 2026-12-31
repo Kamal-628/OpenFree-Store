@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.*
@@ -57,8 +58,16 @@ fun categoryIcon(category: String): ImageVector = when (category.lowercase()) {
     "tools" -> Icons.Default.Build
     "social" -> Icons.Default.Groups
     "photos" -> Icons.Default.PhotoLibrary
+    "browsers" -> Icons.Default.Language
+    "reading" -> Icons.AutoMirrored.Filled.MenuBook
+    "education" -> Icons.Default.School
+    "health" -> Icons.Default.FitnessCenter
+    "games" -> Icons.Default.SportsEsports
+    "development" -> Icons.Default.Terminal
     else -> Icons.Default.Apps
 }
+
+private val sharedMainHandler = Handler(Looper.getMainLooper())
 
 fun categoryColor(category: String, fallback: Color): Color = when (category.lowercase()) {
     "communication" -> Color(0xFF2C6BED)
@@ -69,6 +78,12 @@ fun categoryColor(category: String, fallback: Color): Color = when (category.low
     "tools" -> Color(0xFF00897B)
     "social" -> Color(0xFFEF6C00)
     "photos" -> Color(0xFF7B1FA2)
+    "browsers" -> Color(0xFFDE5833)
+    "reading" -> Color(0xFF6D4C41)
+    "education" -> Color(0xFF1565C0)
+    "health" -> Color(0xFF388E3C)
+    "games" -> Color(0xFF5C6BC0)
+    "development" -> Color(0xFF455A64)
     else -> fallback
 }
 
@@ -83,7 +98,6 @@ fun AppIcon(
     val colors = LocalOpenFreeColors.current
     val base = appBrandColor(app, colors.accent)
     val shape = RoundedCornerShape(cornerRadius)
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var bitmap by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
         mutableStateOf(AppIconLoader.getCachedBitmap(context, app, sizePx = 192)?.asImageBitmap())
@@ -94,13 +108,19 @@ fun AppIcon(
             AppIconLoader.loadRemoteIconAsync(context, app) { loaded ->
                 if (loaded != null) {
                     val img = loaded.asImageBitmap()
-                    mainHandler.post { bitmap = img }
+                    sharedMainHandler.post { bitmap = img }
                 }
             }
         }
     }
 
     val currentBmp = bitmap
+    val animationsOn = rememberAnimationsEnabled()
+    val iconAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (currentBmp != null) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (animationsOn) 240 else 0),
+        label = "iconFade"
+    )
     if (currentBmp != null) {
         Box(
             modifier = Modifier
@@ -114,6 +134,7 @@ fun AppIcon(
                 bitmap = currentBmp,
                 contentDescription = "${app.name} icon",
                 contentScale = ContentScale.Fit,
+                alpha = iconAlpha,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -155,7 +176,8 @@ fun AppRow(
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
     onCancelDownload: (() -> Unit)? = null,
-    onPrimaryAction: () -> Unit = onClick
+    onPrimaryAction: () -> Unit = onClick,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalOpenFreeColors.current
     val effectiveLatest = updateTag ?: knownLatestTag
@@ -180,7 +202,7 @@ fun AppRow(
         shape = RoundedCornerShape(20.dp),
         color = colors.surface,
         border = BorderStroke(1.dp, if (isHighlighted) colors.accentTeal.copy(alpha = 0.6f) else colors.cardBorder),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .pressScale(interactionSource, pressedScale = 0.985f)
@@ -231,7 +253,13 @@ fun AppRow(
                             .background(catTint)
                     )
                     Text(
-                        text = "${app.category} • ${app.license}",
+                        text = buildString {
+                            append(app.category)
+                            append(" • ")
+                            append(app.license)
+                            if (app.stars > 0) append(" • ★ ${CatalogUtils.formatCount(app.stars)}")
+                            if (app.latestDownloads > 0) append(" • ↓ ${CatalogUtils.formatCount(app.latestDownloads)}")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted,
                         maxLines = 1,

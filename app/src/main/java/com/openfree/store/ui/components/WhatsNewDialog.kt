@@ -21,13 +21,12 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
-        "Real app icons for all 25 catalog apps with LRU + disk caching and multi-level fallbacks",
-        "Animated circular download progress rings on icons, action buttons, and detail cards",
-        "APK download caching with direct Install (no re-download if installer was cancelled)",
-        "In-app self-update popup with Update now, Later (24h snooze), and Skip version",
-        "Wi-Fi-only downloads toggle and offline release metadata disk cache",
-        "Recently viewed apps strip, search history chips, and Similar apps carousel",
-        "Backup & restore JSON export/import for favorites, settings, and history"
+        "Catalog expanded from 25 to 1,295 verified open-source Android apps across 14 categories",
+        "Official multi-source downloads: GitHub, F-Droid, IzzyOnDroid, GitLab, and Codeberg (restoring Aurora Store, VLC, OsmAnd, AntennaPod, Joplin, KDE Connect, and Standard Notes)",
+        "Real GitHub stars and latest-release download counts baked into the catalog with rate-limit backoff",
+        "New sort options: Most starred and Most downloaded on Home and Search",
+        "20 MB byte-bounded LRU icon cache with request deduplication, smooth fade-ins, pressScale, and animateItem() list transitions",
+        "Added VAULTX and Mitra plus multi-source CI verification across all 1,295 apps"
     )
 
     AlertDialog(

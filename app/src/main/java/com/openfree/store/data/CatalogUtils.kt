@@ -1,5 +1,6 @@
 package com.openfree.store.data
 
+import com.openfree.store.model.AppSort
 import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.CuratedCollection
 import com.openfree.store.model.DownloadState
@@ -48,58 +49,108 @@ object CatalogUtils {
         CuratedCollection(
             id = "privacy",
             title = "Privacy Starter Pack",
-            subtitle = "Encrypted chat, passwords, 2FA, VPNs & offline maps",
+            subtitle = "Encrypted chat, firewalls, passwords, 2FA & VPNs",
             colorStartHex = "#4B2CC9",
             colorEndHex = "#1A5F7A",
             packageNames = listOf(
                 "org.thoughtcrime.securesms",
+                "chat.simplex.app",
                 "com.x8bit.bitwarden",
                 "com.beemdevelopment.aegis",
+                "com.celzero.bravedns",
                 "ch.protonvpn.android",
                 "net.mullvad.mullvadvpn",
-                "app.organicmaps"
+                "de.seemoo.at_tracking_detection"
             )
         ),
         CuratedCollection(
             id = "media",
-            title = "Ad-Free Media",
-            subtitle = "Video, podcasts, downloads & universal playback",
+            title = "Media & Audio",
+            subtitle = "Video, music, podcasts, Jellyfin & downloads",
             colorStartHex = "#B71C1C",
             colorEndHex = "#D84315",
             packageNames = listOf(
                 "org.schabi.newpipe",
                 "com.github.libretube",
-                "de.danoeh.antennapod",
-                "com.junkfood.seal",
-                "org.videolan.vlc"
+                "dev.anilbeesetti.nextplayer",
+                "code.name.monkey.retromusic",
+                "org.akanework.gramophone",
+                "au.com.shiftyjelly.pocketcasts",
+                "com.fredrikburmester.streamyfin",
+                "com.junkfood.seal"
+            )
+        ),
+        CuratedCollection(
+            id = "reading",
+            title = "Readers & Learners",
+            subtitle = "Ebooks, RSS, flashcards, audiobooks & chess",
+            colorStartHex = "#4E342E",
+            colorEndHex = "#1565C0",
+            packageNames = listOf(
+                "com.ichi2.anki",
+                "com.bilingify.readest",
+                "com.anxcye.anx_reader",
+                "ua.acclorite.book_story",
+                "me.ash.reader",
+                "com.nononsenseapps.feeder",
+                "de.ph1b.audiobook",
+                "org.nsh07.wikireader",
+                "org.lichess.mobileV2"
+            )
+        ),
+        CuratedCollection(
+            id = "fossify",
+            title = "Fossify Essentials",
+            subtitle = "Clean, ad-free everyday replacements for phone apps",
+            colorStartHex = "#2E7D32",
+            colorEndHex = "#00897B",
+            packageNames = listOf(
+                "org.fossify.gallery",
+                "org.fossify.camera",
+                "org.fossify.filemanager",
+                "org.fossify.calendar",
+                "org.fossify.messages",
+                "org.fossify.phone",
+                "org.fossify.contacts",
+                "org.fossify.notes",
+                "org.fossify.clock",
+                "org.fossify.calculator",
+                "org.fossify.musicplayer",
+                "org.fossify.voicerecorder"
             )
         ),
         CuratedCollection(
             id = "sync",
-            title = "Sync & Share",
-            subtitle = "Local file sharing, desktop bridge, photos & notes",
+            title = "Sync, Photos & Cloud",
+            subtitle = "Local sharing, photo backup, notes & self-hosting",
             colorStartHex = "#00796B",
             colorEndHex = "#0277BD",
             packageNames = listOf(
                 "org.localsend.localsend_app",
-                "org.kde.kdeconnect_tp",
                 "app.alextran.immich",
-                "net.cozic.joplin",
-                "com.standardnotes"
+                "io.ente.photos.independent",
+                "deckers.thibault.aves",
+                "com.logseq.app",
+                "com.ismartcoding.plain",
+                "dev.spiegl.flyingcarpet"
             )
         ),
         CuratedCollection(
             id = "power",
             title = "Power User Toolkit",
-            subtitle = "Direct updaters, alt clients, vaults & email",
+            subtitle = "Browsers, code editor, launchers, AI & utilities",
             colorStartHex = "#5E35B1",
             colorEndHex = "#00838F",
             packageNames = listOf(
                 "dev.imranr.obtainium",
-                "com.aurora.store",
-                "net.thunderbird.android",
-                "com.kunzisoft.keepass.free",
-                "im.vector.app"
+                "com.duckduckgo.mobile.android",
+                "org.cromite.cromite",
+                "helium314.keyboard",
+                "com.foxdebug.acode",
+                "org.breezyweather",
+                "eu.darken.sdmse",
+                "io.github.sds100.keymapper",
+                "com.pocketpalai"
             )
         )
     )
@@ -710,4 +761,30 @@ object CatalogUtils {
     /** Returns true while a download is actively resolving or transferring bytes. */
     fun isDownloadActive(state: DownloadState): Boolean =
         state is DownloadState.Resolving || state is DownloadState.Downloading
+
+    /** Sort a catalog list consistently across Home and Search screens. */
+    fun sortApps(apps: List<StoreApp>, sort: AppSort): List<StoreApp> = when (sort) {
+        AppSort.Featured -> apps.sortedWith(
+            compareByDescending<StoreApp> { it.featured }
+                .thenByDescending { it.stars }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+        AppSort.MostStarred -> apps.sortedWith(
+            compareByDescending<StoreApp> { it.stars }
+                .thenByDescending { it.latestDownloads }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+        AppSort.MostDownloaded -> apps.sortedWith(
+            compareByDescending<StoreApp> { it.latestDownloads }
+                .thenByDescending { it.stars }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+        AppSort.NameAsc -> apps.sortedBy { it.name.lowercase(Locale.ROOT) }
+        AppSort.NameDesc -> apps.sortedByDescending { it.name.lowercase(Locale.ROOT) }
+        AppSort.Category -> apps.sortedWith(
+            compareBy<StoreApp> { it.category.lowercase(Locale.ROOT) }
+                .thenByDescending { it.stars }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+    }
 }

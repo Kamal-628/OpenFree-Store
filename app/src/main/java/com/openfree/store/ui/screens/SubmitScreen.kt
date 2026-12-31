@@ -28,7 +28,8 @@ import com.openfree.store.ui.theme.LocalOpenFreeColors
 import kotlin.concurrent.thread
 
 private val submitCategories = listOf(
-    "Tools", "Media", "Security", "Communication", "Productivity", "Travel", "Photos", "Social"
+    "Tools", "Media", "Security", "Communication", "Productivity", "Reading",
+    "Photos", "Browsers", "Education", "Health", "Games", "Travel", "Development", "Social"
 )
 
 @Composable

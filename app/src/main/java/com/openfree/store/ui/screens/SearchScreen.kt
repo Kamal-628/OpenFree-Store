@@ -71,12 +71,7 @@ fun SearchScreen(
             val matchesLicense = licenseFilter == "All" || app.license == licenseFilter
             matchesQuery && matchesFilter && matchesLicense
         }
-        when (sort) {
-            AppSort.Featured -> matched.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
-            AppSort.NameAsc -> matched.sortedBy { it.name.lowercase() }
-            AppSort.NameDesc -> matched.sortedByDescending { it.name.lowercase() }
-            AppSort.Category -> matched.sortedWith(compareBy<StoreApp> { it.category }.thenBy { it.name })
-        }
+        com.openfree.store.data.CatalogUtils.sortApps(matched, sort)
     }
 
     LazyColumn(
@@ -250,9 +245,9 @@ fun SearchScreen(
                 )
             }
         } else {
-            items(results, key = { it.packageName }) { app ->
+            items(results, key = { it.packageName }, contentType = { "app_row" }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
-                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app.repo)?.tag
+                val knownLatestTag = com.openfree.store.data.CatalogRepository.getCachedRelease(app)?.tag
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
@@ -271,7 +266,8 @@ fun SearchScreen(
                     onPrimaryAction = {
                         if (query.trim().length >= 2) onSaveSearch(query)
                         onPrimaryAction(app)
-                    }
+                    },
+                    modifier = Modifier.animateItem()
                 )
             }
         }

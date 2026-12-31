@@ -63,11 +63,11 @@ fun DetailScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val brandColor = appBrandColor(app, colors.accent)
 
-    var release by remember(app.repo) { mutableStateOf(CatalogRepository.getCachedRelease(app.repo)) }
+    var release by remember(app.releaseCacheKey) { mutableStateOf(CatalogRepository.getCachedRelease(app)) }
     var repoHealth by remember(app.repo) { mutableStateOf(CatalogRepository.getCachedRepoHealth(app.repo)) }
-    var loadingRelease by remember(app.repo) { mutableStateOf(release == null) }
-    var releaseError by remember(app.repo) { mutableStateOf<String?>(null) }
-    var selectedAsset by remember(app.repo) { mutableStateOf(release?.recommendedAsset) }
+    var loadingRelease by remember(app.releaseCacheKey) { mutableStateOf(release == null) }
+    var releaseError by remember(app.releaseCacheKey) { mutableStateOf<String?>(null) }
+    var selectedAsset by remember(app.releaseCacheKey) { mutableStateOf(release?.recommendedAsset) }
     var showAllAssets by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
     var localDownloadState by remember(app.packageName) { mutableStateOf<DownloadState>(DownloadState.Idle) }
@@ -79,7 +79,7 @@ fun DetailScreen(
         releaseError = null
         thread(name = "openfree-rel-${app.packageName}") {
             try {
-                val info = CatalogRepository.fetchLatestRelease(app.repo, forceRefresh = forceRefresh)
+                val info = CatalogRepository.fetchLatestRelease(app, forceRefresh = forceRefresh)
                 mainHandler.post {
                     release = info
                     selectedAsset = info.recommendedAsset
@@ -91,17 +91,21 @@ fun DetailScreen(
                     loadingRelease = false
                 }
             }
-            // Also fetch real repo health facts (stars, license, archival status, last push)
-            try {
-                val health = CatalogRepository.fetchRepoHealth(app.repo, forceRefresh = forceRefresh)
-                mainHandler.post { repoHealth = health }
-            } catch (_: Exception) {
-                // Non-critical secondary metadata; ignore silently if rate-limited
+            // Fetch GitHub repo health facts when the app's source repo is on GitHub
+            val hasGithubRepo = app.sourceType !in setOf("gitlab", "codeberg", "direct") &&
+                CatalogUtils.validateRepoSlug(app.repo)
+            if (hasGithubRepo) {
+                try {
+                    val health = CatalogRepository.fetchRepoHealth(app.repo, forceRefresh = forceRefresh)
+                    mainHandler.post { repoHealth = health }
+                } catch (_: Exception) {
+                    // Non-critical secondary metadata; ignore silently if rate-limited
+                }
             }
         }
     }
 
-    LaunchedEffect(app.repo) {
+    LaunchedEffect(app.releaseCacheKey) {
         loadDetails(forceRefresh = false)
     }
 
@@ -214,14 +218,22 @@ fun DetailScreen(
                                     contentColor = if (hasUpdate) Color(0xFF03231D) else Color.White
                                 )
                             }
-                            repoHealth?.let { h ->
-                                if (h.stars > 0) {
-                                    PillBadge(
-                                        text = "★ ${CatalogUtils.formatCount(h.stars)}",
-                                        containerColor = Color.White.copy(alpha = 0.18f),
-                                        contentColor = Color.White
-                                    )
-                                }
+                            val displayStars = repoHealth?.stars?.takeIf { it > 0 } ?: app.stars
+                            val displayDownloads = release?.assets?.sumOf { it.downloadCount }?.takeIf { it > 0 }
+                                ?: app.latestDownloads
+                            if (displayStars > 0) {
+                                PillBadge(
+                                    text = "★ ${CatalogUtils.formatCount(displayStars)}",
+                                    containerColor = Color.White.copy(alpha = 0.18f),
+                                    contentColor = Color.White
+                                )
+                            }
+                            if (displayDownloads > 0) {
+                                PillBadge(
+                                    text = "↓ ${CatalogUtils.formatCount(displayDownloads)}",
+                                    containerColor = Color.White.copy(alpha = 0.18f),
+                                    contentColor = Color.White
+                                )
                             }
                         }
                     }
@@ -669,8 +681,8 @@ fun DetailScreen(
                     )
                     InfoRow(
                         icon = Icons.Default.Download,
-                        label = "Download host",
-                        value = "Direct from $downloadHost (Android checks signing key on update)"
+                        label = "Download source",
+                        value = "Via ${app.sourceLabel} ($downloadHost) • Android checks signing key on update"
                     )
                 }
             }

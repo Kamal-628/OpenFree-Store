@@ -56,11 +56,15 @@ import androidx.compose.ui.unit.dp
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 import kotlinx.coroutines.delay
 
+private object MotionPrefs {
+    val animationsEnabled: Boolean by lazy {
+        try { ValueAnimator.areAnimatorsEnabled() } catch (_: Exception) { true }
+    }
+}
+
 /** Checks Android's animator duration scale so reduced-motion users get instant transitions. */
 @Composable
-fun rememberAnimationsEnabled(): Boolean = remember {
-    try { ValueAnimator.areAnimatorsEnabled() } catch (_: Exception) { true }
-}
+fun rememberAnimationsEnabled(): Boolean = MotionPrefs.animationsEnabled
 
 /** Tactile spring press scale modifier for cards and hero elements. */
 @Composable

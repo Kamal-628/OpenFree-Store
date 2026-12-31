@@ -26,15 +26,19 @@ import java.util.concurrent.Executors
  */
 object AppIconLoader {
     private const val DISK_CACHE_DIR = "app_icons"
-    private const val MAX_MEM_ENTRIES = 64
+    private const val MAX_MEM_BYTES = 20 * 1024 * 1024 // 20 MB bounded cache scales cleanly to 1,000+ apps
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 12_000
     private const val MIN_VALID_IMAGE_BYTES = 100
     private const val MAX_ICON_PX = 256
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEM_ENTRIES) {}
+    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEM_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            value.allocationByteCount.coerceAtLeast(1024)
+    }
     private val failedUrls = ConcurrentHashMap.newKeySet<String>()
-    private val executor = Executors.newFixedThreadPool(4)
+    private val inFlightCallbacks = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
+    private val executor = Executors.newFixedThreadPool(6)
 
     private fun hashKey(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
@@ -120,7 +124,7 @@ object AppIconLoader {
         }
     }
 
-    /** Load icon asynchronously (disk cache -> network with redirects & fallback chain). */
+    /** Load icon asynchronously (disk cache -> network with redirects, dedup & fallback chain). */
     fun loadRemoteIconAsync(
         context: Context,
         app: StoreApp,
@@ -132,29 +136,47 @@ object AppIconLoader {
             onLoaded(null)
             return
         }
+        val key = urls.first()
+        var shouldStart = false
+        synchronized(inFlightCallbacks) {
+            val existing = inFlightCallbacks[key]
+            if (existing != null) {
+                existing.add(onLoaded)
+            } else {
+                inFlightCallbacks[key] = mutableListOf(onLoaded)
+                shouldStart = true
+            }
+        }
+        if (!shouldStart) return
+
         executor.execute {
+            var resolved: Bitmap? = null
             for (url in urls) {
-                memoryCache.get(url)?.let {
-                    onLoaded(it)
-                    return@execute
+                val cached = memoryCache.get(url)
+                if (cached != null) {
+                    resolved = cached
+                    break
                 }
                 val diskBmp = readFromDisk(appContext, url)
                 if (diskBmp != null) {
                     memoryCache.put(url, diskBmp)
-                    onLoaded(diskBmp)
-                    return@execute
+                    resolved = diskBmp
+                    break
                 }
                 if (url in failedUrls) continue
                 val fetched = downloadAndCache(appContext, url)
                 if (fetched != null) {
                     memoryCache.put(url, fetched)
-                    onLoaded(fetched)
-                    return@execute
+                    resolved = fetched
+                    break
                 } else {
                     failedUrls.add(url)
                 }
             }
-            onLoaded(null)
+            val callbacks = synchronized(inFlightCallbacks) {
+                inFlightCallbacks.remove(key) ?: emptyList()
+            }
+            callbacks.forEach { cb -> cb(resolved) }
         }
     }
 
@@ -176,7 +198,7 @@ object AppIconLoader {
                 (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "OpenFree-Store/1.3 (Android)")
+                    setRequestProperty("User-Agent", "OpenFree-Store/1.4 (Android)")
                     setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/*;q=0.8")
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS

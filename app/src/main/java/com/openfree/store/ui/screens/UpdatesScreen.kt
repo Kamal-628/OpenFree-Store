@@ -305,7 +305,7 @@ fun UpdatesScreen(
                     installedVersion = installedMap[app.packageName],
                     isFavorite = app.packageName in favorites,
                     updateTag = (updateStates[app.packageName] as? UpdateState.UpdateAvailable)?.release?.tag,
-                    knownLatestTag = CatalogRepository.getCachedRelease(app.repo)?.tag,
+                    knownLatestTag = CatalogRepository.getCachedRelease(app)?.tag,
                     cachedApk = cachedApksMap[app.packageName],
                     downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
                     refreshKey = refreshKey,
@@ -338,7 +338,7 @@ fun UpdatesScreen(
             items(installedApps, key = { it.packageName }) { app ->
                 val state = updateStates[app.packageName] ?: UpdateState.Idle
                 val installedVer = installedMap[app.packageName]
-                val cachedTag = CatalogRepository.getCachedRelease(app.repo)?.tag
+                val cachedTag = CatalogRepository.getCachedRelease(app)?.tag
                 Column {
                     AppRow(
                         app = app,
