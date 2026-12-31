@@ -15,6 +15,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -201,6 +203,7 @@ fun OpenFreeApp(
     }
 
     fun refreshLocalState() {
+        com.openfree.store.ui.components.MotionPrefs.refresh()
         val snapshotApps = apps
         if (snapshotApps.isEmpty()) return
         thread(name = "openfree-resume-scan") {
@@ -511,11 +514,19 @@ fun OpenFreeApp(
             if (!animationsEnabled) {
                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             } else if (targetState != null) {
-                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(tween(200)) { -it / 8 } + fadeOut(tween(180)))
+                (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 6 } +
+                    scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.96f) +
+                    fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } +
+                        scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = 0.985f) +
+                        fadeOut(tween(170)))
             } else {
-                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(200))) togetherWith
-                    (slideOutHorizontally(tween(240)) { it / 5 } + fadeOut(tween(180)))
+                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 10 } +
+                    scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.985f) +
+                    fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 } +
+                        scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.96f) +
+                        fadeOut(tween(180)))
             }
         },
         label = "detailTransition"
@@ -600,8 +611,11 @@ fun OpenFreeApp(
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
                                 val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * it / 10 } + fadeIn(tween(200))) togetherWith
-                                    (slideOutHorizontally(tween(180)) { -dir * it / 10 } + fadeOut(tween(150)))
+                                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { dir * it / 11 } +
+                                    scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.985f) +
+                                    fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { -dir * it / 11 } +
+                                        fadeOut(tween(150)))
                             }
                         },
                         label = "tabTransition"

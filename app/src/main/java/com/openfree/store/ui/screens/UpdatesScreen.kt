@@ -90,13 +90,9 @@ fun UpdatesScreen(
                     subtitle = "Pull down or tap Check to inspect latest official releases."
                 )
                 AnimatedVisibility(visible = checkingAll) {
-                    LinearProgressIndicator(
-                        color = colors.accentTeal,
-                        trackColor = colors.surfaceElevated,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .height(3.dp)
+                    com.openfree.store.ui.components.OpenFreeWaveLoader(
+                        height = 16.dp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
             }

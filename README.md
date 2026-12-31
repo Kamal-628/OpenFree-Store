@@ -8,17 +8,23 @@ Discover **1,295 verified free and open-source Android apps** across **14 catego
 
 Get the latest APK from the [Releases page](https://github.com/Kamal-628/OpenFree-Store/releases/latest) (`OpenFree-Store-v1.4.1.apk`), then allow installs from your browser/files app when Android asks.
 
-## What's new in v1.4.1 (Scroll Performance Fix)
+## What's new in v1.4.1 (Scroll Performance Fix + Original Animations)
 
-Fixes real-device scroll lag reported on Android 16 (`arm64-v8a`) across the **1,295-app** catalog while keeping all features intact (stars/downloads, multi-source downloads, VAULTX & Mitra, *Built by Kamal*, and animations where they do not affect scrolling):
+Fixes real-device scroll lag reported on Android 16 (`arm64-v8a`) across the **1,295-app** catalog **and** adds original OpenFree animations designed for zero idle/scroll cost (no third-party animation code or assets copied):
 
-- **Root cause #1 — Idle progress-ring frame loops:** `DownloadProgressRingFrame` previously instantiated two `rememberInfiniteTransition()` animations, `animateFloatAsState`, and a `Canvas` on every visible row even when idle. Fast-pathed to render `content()` directly when `Idle`/`Cancelled`/`NeedsPermission`.
-- **Root cause #2 — Per-row Binder IPC storms:** `AppIconLoader` synchronously called `PackageManager.getApplicationIcon()` for every non-installed app on scroll, throwing `NameNotFoundException` stack traces with no negative cache. Replaced with a single `getInstalledPackages(0)` scan + negative cache (`notInstalledPackages`).
-- **Root cause #3 — Heavy icon decoding & cache wipes:** `AppIconLoader` previously decoded icons up to `512 px` (~1 MB each), ran `SHA-256` + `File.exists()` repeatedly, and `MainActivity` called `clearMemoryCache()` on every `ON_RESUME`. Now downsamples to `160 px`, uses a bounded `16 MB` LRU cache with fast cached 64-bit hex keys + disk key index, cancels off-screen loads via `AtomicBoolean`, and preserves the cache across resume.
-- **Root cause #4 — Main-thread startup work:** Moved 639 KB `catalog.json` parsing, installed-app scanning, and cached APK reconciliation off the main thread on startup and resume.
-- **Root cause #5 — Unbounded row effects & animations during scroll:** Removed per-row `ShimmerBox` transitions, `pressScale`, `AnimatedHeartButton`, and `Modifier.animateItem()` on the 1,295-app list; paused hero aurora drift and carousel parallax while `listState.isScrollInProgress`; precomputed `metaLine`/`starsLabel`/`downloadsLabel`/`monogram` on `StoreApp` (annotated `@Immutable`) and cached colors/shapes.
-- **Windowed pagination:** Home, Categories, and Search render 60 apps initially and auto-grow by 60 as you scroll near the bottom (with a **Show more** footer), preserving full search, sort, filter, and total-count accuracy.
-- **Honest limitations:** No release keystore is configured in the repo, so the APK is debug-signed (`isDebuggable = true`, no R8/minification) and `profileinstaller`/Baseline Profile could not be fetched while Maven Central returned HTTP 429 offline. Please recheck scroll smoothness directly on your phone — 60fps on device has not been measured in this VM.
+- **Original OpenFree animations (transform/alpha/Canvas only, zero idle cost):**
+  - **Wavy loading animation:** new original dual-phase Canvas `OpenFreeWaveLoader` used during initial catalog load (`HomeScreen`), release fetch (`DetailScreen`), and update checks (`UpdatesScreen`) — never per-row while scrolling.
+  - **Wavy download progress bar & completion checkmark:** `WavyProgressBar` morphs from flowing sine wave to straight completed line on `DetailScreen` (only composed during active downloads), paired with `AnimatedCompletionCheck` path draw-in on `ReadyToInstall` badges and banners. Idle rows keep the `v1.4.1` zero-cost fast-path.
+  - **Smooth tab & app-open transitions:** GPU-only `slide + scaleIn/scaleOut + fade` for directional tab switches and opening/closing Detail (`MainActivity`), interruptible and instant under reduced motion.
+  - **Skeleton loading & micro-interactions:** `AppRowSkeleton` shimmer cards on initial catalog load, `ReleaseSkeletonCard` on Detail fetch, `pressScale` on Detail's primary CTA, `AnimatedHeartButton` on Detail, `PopInBadge` on Updates nav badge, and Material 3 `PullToRefreshBox` on Updates.
+  - **Hero aurora motion graphic:** original translucent Canvas sine-ribbon wave inside the Home hero card, paused completely whenever `listState.isScrollInProgress`; `MotionPrefs.refresh()` runs on `ON_RESUME` so Android reduced-motion toggles take effect immediately without per-row reads.
+- **Scroll-jank fixes kept intact:**
+  - **Idle progress-ring loops removed:** `DownloadProgressRingFrame` returns `content()` directly when `Idle`/`Cancelled`/`NeedsPermission`.
+  - **Per-row Binder IPC storms eliminated:** single `getInstalledPackages(0)` scan (`scanInstalledCatalogPackages`) + `notInstalledPackages` negative cache.
+  - **Icon decoding & cache wipes fixed:** `160 px` downsample (from `512 px`), `16 MB` LRU cache, fast cached 64-bit hex keys + disk key index, `AtomicBoolean` off-screen cancellation, and no `clearMemoryCache()` on resume.
+  - **Off-main startup/resume & windowed pagination:** 639 KB `catalog.json` parse, package scan, and APK reconciliation run off main thread; Home, Categories, and Search paginate 60 apps at a time with near-end auto-load + **Show more** footer while keeping full counts, search, and sorting.
+  - **Flattened scrolling rows:** `@Immutable` models, precomputed `metaLine`/`starsLabel`/`downloadsLabel`/`monogram`, cached colors/shapes, no per-row `ShimmerBox`/`pressScale`/`AnimatedHeartButton`/`animateItem()` on the 1,295-app lists; hero aurora and carousel parallax pause while scrolling.
+- **Honest limitations:** No release keystore is configured in the repo, so the APK is debug-signed (`isDebuggable = true`, no R8/minification) and `profileinstaller`/Baseline Profile could not be fetched while Maven Central returned HTTP 429 offline. Please recheck both scroll and animation smoothness directly on your phone — 60fps on device has not been measured in this VM.
 
 ## What's in v1.4.0
 

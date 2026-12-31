@@ -544,4 +544,25 @@ class CatalogUtilsTest {
         assertEquals("19.0M", pre.precomputedDownloadsLabel)
         assertEquals("N", pre.monogram)
     }
+
+    @Test
+    fun waveAndCompletionMotionMath_stayBoundedAndAccurate() {
+        assertEquals(0f, CatalogUtils.computeWaveY(0f, 0f, 10f, cycles = 2f), 0.0001f)
+        assertEquals(10f, CatalogUtils.computeWaveY(0.125f, 0f, 10f, cycles = 2f), 0.001f)
+        assertEquals(-10f, CatalogUtils.computeWaveY(0.375f, 0f, 10f, cycles = 2f), 0.001f)
+        assertEquals(0f, CatalogUtils.computeWaveY(0.5f, 0f, 0f, cycles = 2f), 0.0001f)
+        assertEquals(0f, CatalogUtils.computeWaveY(0.5f, 0f, 10f, cycles = 0f), 0.0001f)
+
+        assertEquals(0.06f, CatalogUtils.computeAuroraRibbonAlpha(-1f), 0.0001f)
+        assertEquals(0.06f, CatalogUtils.computeAuroraRibbonAlpha(0f), 0.0001f)
+        assertEquals(0.12f, CatalogUtils.computeAuroraRibbonAlpha(0.5f), 0.0001f)
+        assertEquals(0.18f, CatalogUtils.computeAuroraRibbonAlpha(1f), 0.0001f)
+        assertEquals(0.18f, CatalogUtils.computeAuroraRibbonAlpha(2f), 0.0001f)
+
+        assertEquals(0f, CatalogUtils.computeCheckmarkProgress(-0.5f), 0.0001f)
+        assertEquals(0f, CatalogUtils.computeCheckmarkProgress(0f), 0.0001f)
+        assertEquals(0.875f, CatalogUtils.computeCheckmarkProgress(0.5f), 0.0001f)
+        assertEquals(1f, CatalogUtils.computeCheckmarkProgress(1f), 0.0001f)
+        assertEquals(1f, CatalogUtils.computeCheckmarkProgress(1.5f), 0.0001f)
+    }
 }

@@ -270,6 +270,28 @@ fun HomeScreen(
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.08f))
                 )
+                val ribbonPath = remember { androidx.compose.ui.graphics.Path() }
+                val ribbonAlpha = CatalogUtils.computeAuroraRibbonAlpha(heroShift)
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier.matchParentSize()
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val phase = heroShift * (2.0 * kotlin.math.PI).toFloat()
+                    val baseY = h * 0.72f
+                    val amp = h * 0.08f
+                    ribbonPath.reset()
+                    ribbonPath.moveTo(0f, h)
+                    val steps = 24
+                    for (i in 0..steps) {
+                        val nx = i.toFloat() / steps
+                        val y = baseY + CatalogUtils.computeWaveY(nx, phase, amp, cycles = 1.6f)
+                        ribbonPath.lineTo(nx * w, y)
+                    }
+                    ribbonPath.lineTo(w, h)
+                    ribbonPath.close()
+                    drawPath(ribbonPath, color = Color(0xFF4BF0D2).copy(alpha = ribbonAlpha))
+                }
                 Column(modifier = Modifier.padding(22.dp)) {
                     Surface(
                         color = Color.White.copy(alpha = 0.18f),
@@ -681,26 +703,24 @@ fun HomeScreen(
         // App Rows or Loading / Empty State
         if (!catalogLoaded) {
             item(key = "home_loading", contentType = "loading") {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(top = 8.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.5.dp,
-                            color = colors.accentTeal
-                        )
-                        Text(
-                            text = "Loading catalog...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textMuted
-                        )
+                    OpenFreeWaveLoader(
+                        height = 22.dp,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                    )
+                    Text(
+                        text = "Loading open-source catalog...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                    repeat(3) {
+                        AppRowSkeleton()
                     }
                 }
             }

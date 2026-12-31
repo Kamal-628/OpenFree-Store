@@ -834,4 +834,30 @@ object CatalogUtils {
         val safeCount = visibleCount.coerceAtLeast(0)
         return if (items.size <= safeCount) items else items.subList(0, safeCount)
     }
+
+    /** Pure sinusoidal displacement for OpenFree's original Canvas wave loader and wavy progress bar. */
+    fun computeWaveY(
+        normalizedX: Float,
+        phaseRadians: Float,
+        amplitudePx: Float,
+        cycles: Float = 2f
+    ): Float {
+        if (amplitudePx <= 0f || cycles <= 0f) return 0f
+        val x = normalizedX.coerceIn(0f, 1f)
+        val angle = (x * cycles * (2.0 * kotlin.math.PI)).toFloat() + phaseRadians
+        return kotlin.math.sin(angle.toDouble()).toFloat() * amplitudePx
+    }
+
+    /** Pure subtle breathing opacity (0.06..0.18) for the hero aurora ribbon overlay. */
+    fun computeAuroraRibbonAlpha(phase: Float): Float {
+        val p = phase.coerceIn(0f, 1f)
+        return 0.06f + (0.12f * p)
+    }
+
+    /** Ease-out cubic trim progress (0..1) for download-completion checkmark draw-in. */
+    fun computeCheckmarkProgress(rawProgress: Float): Float {
+        val t = rawProgress.coerceIn(0f, 1f)
+        val inv = 1f - t
+        return 1f - (inv * inv * inv)
+    }
 }

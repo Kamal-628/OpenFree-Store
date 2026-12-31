@@ -57,9 +57,21 @@ import androidx.compose.ui.unit.dp
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 import kotlinx.coroutines.delay
 
-private object MotionPrefs {
-    val animationsEnabled: Boolean by lazy {
-        try { ValueAnimator.areAnimatorsEnabled() } catch (_: Exception) { true }
+object MotionPrefs {
+    @Volatile
+    private var cachedEnabled: Boolean = readSystemEnabled()
+
+    private fun readSystemEnabled(): Boolean = try {
+        ValueAnimator.areAnimatorsEnabled()
+    } catch (_: Exception) {
+        true
+    }
+
+    val animationsEnabled: Boolean
+        get() = cachedEnabled
+
+    fun refresh() {
+        cachedEnabled = readSystemEnabled()
     }
 }
 
@@ -359,5 +371,238 @@ fun DialogEntrance(content: @Composable () -> Unit) {
         exit = fadeOut(tween(120))
     ) {
         content()
+    }
+}
+
+/**
+ * Original OpenFree dual-phase Canvas sine-wave loader for initial/detail loading states.
+ * Never used per-row in scrolling lists; renders a static wave when reduced motion is enabled.
+ */
+@Composable
+fun OpenFreeWaveLoader(
+    modifier: Modifier = Modifier,
+    height: Dp = 20.dp,
+    primaryColor: Color = LocalOpenFreeColors.current.accentTeal,
+    secondaryColor: Color = LocalOpenFreeColors.current.accent,
+    cycles: Float = 2.5f
+) {
+    val enabled = rememberAnimationsEnabled()
+    val phase = if (enabled) {
+        val transition = rememberInfiniteTransition(label = "waveLoader")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * kotlin.math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+        p
+    } else {
+        0f
+    }
+    val mainPath = remember { androidx.compose.ui.graphics.Path() }
+    val echoPath = remember { androidx.compose.ui.graphics.Path() }
+    val waveBrush = remember(primaryColor, secondaryColor) {
+        Brush.horizontalGradient(listOf(secondaryColor, primaryColor, secondaryColor))
+    }
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics { contentDescription = "Loading" }
+    ) {
+        val w = size.width
+        val midY = size.height / 2f
+        val amp = (size.height * 0.30f).coerceAtLeast(2f)
+        val steps = 36
+
+        mainPath.reset()
+        echoPath.reset()
+        for (i in 0..steps) {
+            val nx = i.toFloat() / steps
+            val x = nx * w
+            val y1 = midY + com.openfree.store.data.CatalogUtils.computeWaveY(nx, phase, amp, cycles)
+            val y2 = midY + com.openfree.store.data.CatalogUtils.computeWaveY(nx, phase + 1.35f, amp * 0.65f, cycles)
+            if (i == 0) {
+                mainPath.moveTo(x, y1)
+                echoPath.moveTo(x, y2)
+            } else {
+                mainPath.lineTo(x, y1)
+                echoPath.lineTo(x, y2)
+            }
+        }
+        drawPath(
+            path = echoPath,
+            color = secondaryColor.copy(alpha = 0.28f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        )
+        drawPath(
+            path = mainPath,
+            brush = waveBrush,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.8.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        )
+    }
+}
+
+/**
+ * Original OpenFree wavy download progress bar for DetailScreen active downloads only.
+ * Smoothly morphs to a straight completed line when progress reaches 100% or paused.
+ * Zero cost when idle because it is only composed inside active DownloadState branches.
+ */
+@Composable
+fun WavyProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    paused: Boolean = false,
+    height: Dp = 14.dp,
+    activeColor: Color = if (paused) LocalOpenFreeColors.current.warning else LocalOpenFreeColors.current.accentTeal,
+    trackColor: Color = LocalOpenFreeColors.current.surfaceElevated
+) {
+    val enabled = rememberAnimationsEnabled()
+    val clampedTarget = (progress ?: 0f).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clampedTarget,
+        animationSpec = if (enabled) tween(320, easing = FastOutSlowInEasing) else tween(0),
+        label = "wavyBarProgress"
+    )
+    val shouldWave = enabled && !paused && (progress == null || clampedTarget < 0.999f)
+    val phase = if (shouldWave) {
+        val transition = rememberInfiniteTransition(label = "wavyBar")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * kotlin.math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavyBarPhase"
+        )
+        p
+    } else {
+        0f
+    }
+    val wavePath = remember { androidx.compose.ui.graphics.Path() }
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics {
+                contentDescription = if (progress != null) {
+                    "Download progress ${(clampedTarget * 100).toInt()} percent"
+                } else {
+                    "Downloading"
+                }
+            }
+    ) {
+        val w = size.width
+        val midY = size.height / 2f
+        val strokeW = 4.dp.toPx()
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = strokeW,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+
+        // Track line
+        drawLine(
+            color = trackColor,
+            start = Offset(0f, midY),
+            end = Offset(w, midY),
+            strokeWidth = strokeW,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+
+        val amp = if (shouldWave) (size.height * 0.28f).coerceAtMost(4.dp.toPx()) else 0f
+        val startX: Float
+        val endX: Float
+        if (progress == null) {
+            val segW = w * 0.36f
+            val travel = (phase / (2.0 * kotlin.math.PI).toFloat()) * (w + segW) - segW
+            startX = travel.coerceIn(0f, w)
+            endX = (travel + segW).coerceIn(0f, w)
+        } else {
+            startX = 0f
+            endX = w * animatedProgress.coerceAtLeast(0.02f)
+        }
+
+        if (endX <= startX) return@Canvas
+        if (amp <= 0.1f) {
+            drawLine(
+                color = activeColor,
+                start = Offset(startX, midY),
+                end = Offset(endX, midY),
+                strokeWidth = strokeW,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+            return@Canvas
+        }
+
+        wavePath.reset()
+        val span = endX - startX
+        val steps = 28
+        for (i in 0..steps) {
+            val local = i.toFloat() / steps
+            val x = startX + local * span
+            val nx = (x / w).coerceIn(0f, 1f)
+            val y = midY + com.openfree.store.data.CatalogUtils.computeWaveY(nx, -phase, amp, cycles = 4.5f)
+            if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+        }
+        drawPath(path = wavePath, color = activeColor, style = stroke)
+    }
+}
+
+/** Crisp original Canvas checkmark draw-in + pop animation for completed downloads. */
+@Composable
+fun AnimatedCompletionCheck(
+    color: Color,
+    size: Dp = 14.dp,
+    strokeWidth: Dp = 2.dp
+) {
+    val enabled = rememberAnimationsEnabled()
+    var started by remember { mutableStateOf(!enabled) }
+    LaunchedEffect(Unit) { started = true }
+    val raw by animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = if (enabled) tween(durationMillis = 360, easing = FastOutSlowInEasing) else tween(0),
+        label = "checkDraw"
+    )
+    val eased = com.openfree.store.data.CatalogUtils.computeCheckmarkProgress(raw)
+    val checkPath = remember { androidx.compose.ui.graphics.Path() }
+
+    androidx.compose.foundation.Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val p1 = Offset(w * 0.18f, h * 0.54f)
+        val p2 = Offset(w * 0.42f, h * 0.78f)
+        val p3 = Offset(w * 0.84f, h * 0.26f)
+
+        checkPath.reset()
+        checkPath.moveTo(p1.x, p1.y)
+        if (eased <= 0.42f) {
+            val t = (eased / 0.42f).coerceIn(0f, 1f)
+            checkPath.lineTo(p1.x + (p2.x - p1.x) * t, p1.y + (p2.y - p1.y) * t)
+        } else {
+            val t = ((eased - 0.42f) / 0.58f).coerceIn(0f, 1f)
+            checkPath.lineTo(p2.x, p2.y)
+            checkPath.lineTo(p2.x + (p3.x - p2.x) * t, p2.y + (p3.y - p2.y) * t)
+        }
+        drawPath(
+            path = checkPath,
+            color = color,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = strokeWidth.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+        )
     }
 }

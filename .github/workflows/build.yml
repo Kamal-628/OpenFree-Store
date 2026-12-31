@@ -52,7 +52,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: OpenFree Store ${{ steps.version.outputs.tag }}
-          body: "OpenFree Store ${{ steps.version.outputs.tag }} — scroll-performance fix release for the 1,295-app catalog (idle progress-ring loops removed, single-IPC installed-package scan + negative cache, 160 px icon downsampling + off-screen cancellation, off-main startup/resume, windowed 60-item pagination, precomputed row labels, paused hero/carousel animations during scroll). APK is debug-signed (no release keystore in repo); please verify scroll smoothness on device. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
+          body: "OpenFree Store ${{ steps.version.outputs.tag }} — scroll-performance fix + original OpenFree animations (dual-phase Canvas wave loader, wavy active download bar, completion checkmark draw-in, GPU slide/scale tab & Detail transitions, hero aurora ribbon paused while scrolling, idle ring fast-path, single-IPC package scan, 160 px icon decode, off-main startup/resume, 60-item pagination, reduced-motion support). APK is debug-signed (no release keystore in repo); please recheck scroll & animation smoothness on device. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
           files: |
             OpenFree-Store-${{ steps.version.outputs.tag }}.apk
             OpenFree-Store.apk

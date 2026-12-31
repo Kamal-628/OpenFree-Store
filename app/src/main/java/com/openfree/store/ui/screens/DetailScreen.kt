@@ -396,6 +396,7 @@ fun DetailScreen(
                     Text(primaryDownloadLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
+                val dlInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Button(
                     onClick = {
                         DownloadInstaller.downloadAndInstall(
@@ -408,6 +409,7 @@ fun DetailScreen(
                             if (st is DownloadState.ReadyToInstall) onCacheChanged()
                         }
                     },
+                    interactionSource = dlInteraction,
                     enabled = !isBusy,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -417,6 +419,7 @@ fun DetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
+                        .pressScale(dlInteraction, pressedScale = 0.97f)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -497,7 +500,10 @@ fun DetailScreen(
                     Spacer(Modifier.height(12.dp))
                     when {
                         loadingRelease -> {
-                            ReleaseSkeletonCard()
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OpenFreeWaveLoader(height = 18.dp)
+                                ReleaseSkeletonCard()
+                            }
                         }
                         releaseError != null -> {
                             StatusBanner(
@@ -810,26 +816,50 @@ private fun DownloadStatusSection(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    if (state.progressPercent != null) {
-                        LinearProgressIndicator(
-                            progress = { state.progressPercent / 100f },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
-                    }
+                    WavyProgressBar(
+                        progress = state.progressPercent?.let { it / 100f },
+                        paused = state.paused,
+                        height = 14.dp
+                    )
                 }
             }
         }
         is DownloadState.ReadyToInstall -> {
             Spacer(Modifier.height(10.dp))
-            StatusBanner(
-                icon = Icons.Default.CheckCircle,
-                title = "Download complete",
-                subtitle = "Opening Android installer for ${state.fileName}.",
-                tint = colors.accentTeal,
-                containerColor = colors.trustBg
-            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.trustBg,
+                border = BorderStroke(1.dp, colors.accentTeal.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(colors.accentTeal),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedCompletionCheck(
+                            color = if (colors.isDark) Color(0xFF03231D) else Color.White,
+                            size = 16.dp,
+                            strokeWidth = 2.4.dp
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Download complete", style = MaterialTheme.typography.labelLarge, color = colors.accentTeal)
+                        Text(
+                            "Opening Android installer for ${state.fileName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
         }
         is DownloadState.NeedsPermission -> {
             Spacer(Modifier.height(10.dp))

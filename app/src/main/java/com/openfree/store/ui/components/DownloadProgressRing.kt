@@ -1,6 +1,5 @@
 package com.openfree.store.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -244,12 +243,20 @@ private fun ActiveDownloadRingFrame(
                     .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = badgeIcon,
-                    contentDescription = null,
-                    tint = if (isReady && colors.isDark) Color(0xFF03231D) else Color.White,
-                    modifier = Modifier.size(13.dp)
-                )
+                if (isReady) {
+                    AnimatedCompletionCheck(
+                        color = if (colors.isDark) Color(0xFF03231D) else Color.White,
+                        size = 13.dp,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = badgeIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
         }
     }
@@ -264,9 +271,7 @@ fun CompactDownloadRing(
     activeColor: Color = LocalOpenFreeColors.current.accentTeal,
     trackColor: Color = Color.White.copy(alpha = 0.25f)
 ) {
-    val animationsEnabled = remember {
-        try { ValueAnimator.areAnimatorsEnabled() } catch (_: Exception) { true }
-    }
+    val animationsEnabled = rememberAnimationsEnabled()
     val pct = (state as? DownloadState.Downloading)?.progressPercent
     val sweep by animateFloatAsState(
         targetValue = if (pct != null) (pct.coerceIn(0, 100) / 100f) * 360f else 0f,
