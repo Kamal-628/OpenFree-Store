@@ -335,7 +335,7 @@ fun DetailScreen(app: StoreApp, onBack: () -> Unit) {
                             Icon(Icons.Default.Code, null, tint = Color.White, modifier = Modifier.size(15.dp))
                             Text(" ${app.repo}", color = Color.White, fontSize = 13.sp)
                         }
-                        if (installed != null) Text("Installed: $installed", color = Accent2, fontSize = 13.sp)
+                        Text(deviceLabel(), color = Color(0xFFBFE8DD), fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Text("Recommended version is selected for you automatically.", color = Color.White, fontSize = 12.sp); if (installed != null) Text("Installed: $installed", color = Accent2, fontSize = 13.sp)
                     }
                 }
             }
@@ -353,7 +353,7 @@ fun DetailScreen(app: StoreApp, onBack: () -> Unit) {
             Button(onClick = { downloadAndInstall(context, app) { status = it } },
                 modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
                 Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp))
-                Text(if (installed != null) "Download latest / Update" else "Download & Install")
+                Text(if (installed != null) "Download Recommended update" else "Download Recommended version")
             }
             if (status.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
