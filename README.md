@@ -37,3 +37,13 @@ Open in Android Studio, or run `gradle assembleDebug` with JDK 17 and the Androi
 ## License
 
 MIT
+
+## Trust badge
+
+> **No spyware. No malware. Trusted open source apps only.**
+
+Every app in the catalog is verified before listing: `scripts/verify_sources.py` runs in CI on every push and checks that each app's GitHub repo exists, is public, is not archived, and reports an open-source license. Apps are installed directly from the developer's own GitHub release - OpenFree Store never repackages or modifies APKs. The source repo and license are shown on every app detail page so you can audit them yourself.
+
+## Recommended version for your phone
+
+No confusion about which APK to pick. OpenFree Store detects your phone's **CPU architecture** (arm64-v8a, armeabi-v7a, x86_64, x86) and **Android version (API level)**, shows them on the app detail page, and automatically selects the **Recommended version** - the exact-architecture build first, then any supported architecture, then universal builds. Wrong-architecture, debug, pre-release and too-new-Android builds are avoided. Just tap **Download Recommended version**.
