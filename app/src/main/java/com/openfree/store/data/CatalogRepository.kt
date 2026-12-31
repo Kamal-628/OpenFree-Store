@@ -117,7 +117,7 @@ object CatalogRepository {
     fun loadCatalog(context: Context): List<StoreApp> = try {
         val apps = ArrayList<StoreApp>(7000)
         val seenPkgs = HashSet<String>(7000)
-        context.applicationContext.assets.open("catalog.json").bufferedReader(Charsets.UTF_8, 32 * 1024).use { br ->
+        context.applicationContext.assets.open("catalog.json").reader(Charsets.UTF_8).buffered(32 * 1024).use { br ->
             android.util.JsonReader(br).use { reader ->
                 reader.beginArray()
                 while (reader.hasNext()) {
