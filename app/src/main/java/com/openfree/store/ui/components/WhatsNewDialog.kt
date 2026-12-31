@@ -21,12 +21,12 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
-        "Permanent RSA 4096 release signing key (SHA-256: 44:43:26:A2:…:6C:9B) — fixes PACKAGE CONFLICT forever after a one-time uninstall of old debug-signed builds",
-        "Fixed in-app self-update 0% / \"Unknown size\" download bug by replacing Android DownloadManager with a direct HTTPS streaming downloader",
-        "Follows GitHub cross-origin redirects with User-Agent/Accept headers, supports HTTP Range resume, uses GitHub API asset size fallback, and handles 403/429 rate limits cleanly with Retry",
-        "Added Verifying stage checking non-empty size, ZIP APK header (PK\\x03\\x04), and SHA-256 digest when provided by GitHub API",
-        "Includes original OpenFree animations (Canvas wave loader, wavy download bar, checkmark draw-in, GPU transitions, hero aurora ribbon) with all v1.4.1 scroll safeguards intact",
-        "Added signing-mismatch warning, stale .part/.apk cleanup, dependenciesInfo disabled for IzzyOnDroid, and Fastlane metadata"
+        "Huge catalog expansion: 1,294 → 6,022 verified open-source apps (+4,728 net new) across F-Droid (4,187), GitHub (1,239), IzzyOnDroid (579), and Codeberg (17)",
+        "Official app screenshots on detail pages: 4,510 / 6,022 apps (74.9%) with 20,659 URLs from F-Droid & IzzyOnDroid Fastlane metadata — lazy-loaded, downsampled, cached separately, with full-screen swipe/zoom viewer",
+        "Strict legal & safety exclusions enforced: Morphe, ReVanced, modded/patched clones, unofficial YT Music/streaming clients, Xposed modules, piracy/debrid/booru/nhentai, and social downloaders blocked (86 removed during final audit)",
+        "Honest trust labels & anti-feature disclosure: 796 apps with NonFreeNet/TetheredNet are clearly flagged (incl. 107 legacy GitHub apps backfilled from F-Droid/IzzyOnDroid), missing stats show 'unknown', and verification scope is stated honestly",
+        "Smooth performance at 6k+ scale: streaming JsonReader catalog parse, precomputed search index with 120 ms debounce, 60-item windowed pagination, and reduced-motion / low-RAM aware animations",
+        "Security & CI hardening: HTTPS-only redirects, collision-proof APK filenames, HTTP 206 Content-Range verification, pinned RSA 4096 self-update cert check, and split read/write GitHub Actions release pipeline"
     )
 
     AlertDialog(

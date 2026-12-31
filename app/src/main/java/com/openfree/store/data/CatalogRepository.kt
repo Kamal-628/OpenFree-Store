@@ -66,53 +66,189 @@ object CatalogRepository {
         }
     }
 
+    private val cacheLock = Any()
+    private val MAX_ETAG_ENTRIES = 128
+
     private fun persistReleaseCache() {
         val dir = appCacheDir ?: return
-        try {
-            File(dir, RELEASE_CACHE_FILE).writeText(CatalogUtils.serializeReleaseCache(releaseCache))
-        } catch (_: Exception) {
-            // Non-fatal
+        synchronized(cacheLock) {
+            try {
+                val target = File(dir, RELEASE_CACHE_FILE)
+                val tmp = File(dir, "$RELEASE_CACHE_FILE.tmp")
+                tmp.writeText(CatalogUtils.serializeReleaseCache(releaseCache))
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
+                // Non-fatal
+            }
         }
     }
 
+    private fun readLenientString(reader: android.util.JsonReader): String = when (reader.peek()) {
+        android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> reader.nextString().trim()
+        android.util.JsonToken.BOOLEAN -> reader.nextBoolean().toString()
+        android.util.JsonToken.NULL -> { reader.nextNull(); "" }
+        else -> { reader.skipValue(); "" }
+    }
+
+    private fun readLenientInt(reader: android.util.JsonReader): Int = when (reader.peek()) {
+        android.util.JsonToken.NUMBER -> try { reader.nextInt() } catch (_: Exception) { reader.nextDouble().toInt() }
+        android.util.JsonToken.STRING -> reader.nextString().trim().toIntOrNull() ?: 0
+        android.util.JsonToken.NULL -> { reader.nextNull(); 0 }
+        else -> { reader.skipValue(); 0 }
+    }
+
+    private fun readLenientLong(reader: android.util.JsonReader): Long = when (reader.peek()) {
+        android.util.JsonToken.NUMBER -> try { reader.nextLong() } catch (_: Exception) { reader.nextDouble().toLong() }
+        android.util.JsonToken.STRING -> reader.nextString().trim().toLongOrNull() ?: 0L
+        android.util.JsonToken.NULL -> { reader.nextNull(); 0L }
+        else -> { reader.skipValue(); 0L }
+    }
+
+    private fun readLenientBoolean(reader: android.util.JsonReader): Boolean = when (reader.peek()) {
+        android.util.JsonToken.BOOLEAN -> reader.nextBoolean()
+        android.util.JsonToken.STRING -> reader.nextString().equals("true", ignoreCase = true)
+        android.util.JsonToken.NULL -> { reader.nextNull(); false }
+        else -> { reader.skipValue(); false }
+    }
+
     fun loadCatalog(context: Context): List<StoreApp> = try {
-        val text = context.assets.open("catalog.json").bufferedReader().use { it.readText() }
-        val arr = JSONArray(text)
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val name = o.optString("name").trim()
-            val pkg = o.optString("packageName").trim()
-            val repo = o.optString("repo").trim()
-            if (name.isEmpty() || pkg.isEmpty() || repo.isEmpty()) return@mapNotNull null
-            val category = o.optString("category", "Tools").trim()
-            val license = o.optString("license", "Open source").trim()
-            val stars = o.optInt("stars", 0).coerceAtLeast(0)
-            val latestDownloads = o.optInt("latestDownloads", 0).coerceAtLeast(0)
-            val totalDownloads = o.optLong("totalDownloads", 0L).coerceAtLeast(0L)
-            val effectiveDl = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
-            StoreApp(
-                name = name,
-                packageName = pkg,
-                repo = repo,
-                category = category,
-                description = o.optString("description", "").trim(),
-                license = license,
-                featured = o.optBoolean("featured", false),
-                color = o.optString("color", "#7C4DFF").trim(),
-                iconUrl = o.optString("iconUrl", "").trim(),
-                avatarUrl = o.optString("avatarUrl", "").trim(),
-                stars = stars,
-                latestDownloads = latestDownloads,
-                sourceType = o.optString("sourceType", "github").trim().ifBlank { "github" },
-                sourceUrl = o.optString("sourceUrl", "").trim(),
-                totalDownloads = totalDownloads,
-                statsFetchedAt = o.optString("statsFetchedAt", "").trim(),
-                precomputedMetaLine = "$category • $license",
-                precomputedStarsLabel = if (stars > 0) CatalogUtils.formatCount(stars) else "",
-                precomputedDownloadsLabel = if (effectiveDl > 0L) CatalogUtils.formatCountLong(effectiveDl) else "",
-                precomputedMonogram = name.take(1).uppercase()
-            )
+        val apps = ArrayList<StoreApp>(7000)
+        val seenPkgs = HashSet<String>(7000)
+        context.applicationContext.assets.open("catalog.json").bufferedReader(Charsets.UTF_8, 32 * 1024).use { br ->
+            android.util.JsonReader(br).use { reader ->
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    try {
+                        var name = ""
+                        var pkg = ""
+                        var repo = ""
+                        var category = "Tools"
+                        var description = ""
+                        var license = "Open source"
+                        var featured = false
+                        var color = "#7C4DFF"
+                        var iconUrl = ""
+                        var avatarUrl = ""
+                        var stars = 0
+                        var latestDownloads = 0
+                        var totalDownloads = 0L
+                        var sourceType = "github"
+                        var sourceUrl = ""
+                        var statsFetchedAt = ""
+                        var repoUrl = ""
+                        var version = ""
+                        var antiFeatures: List<String> = emptyList()
+                        var screenshots: List<String> = emptyList()
+
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            val field = reader.nextName()
+                            when (field) {
+                                "name" -> name = readLenientString(reader)
+                                "packageName" -> pkg = readLenientString(reader)
+                                "repo" -> repo = readLenientString(reader)
+                                "category" -> category = readLenientString(reader).ifEmpty { "Tools" }
+                                "description" -> description = readLenientString(reader)
+                                "license" -> license = readLenientString(reader).ifEmpty { "Open source" }
+                                "featured" -> featured = readLenientBoolean(reader)
+                                "color" -> color = readLenientString(reader).ifEmpty { "#7C4DFF" }
+                                "iconUrl" -> iconUrl = readLenientString(reader)
+                                "avatarUrl" -> avatarUrl = readLenientString(reader)
+                                "stars" -> stars = readLenientInt(reader).coerceAtLeast(0)
+                                "latestDownloads" -> latestDownloads = readLenientInt(reader).coerceAtLeast(0)
+                                "totalDownloads" -> totalDownloads = readLenientLong(reader).coerceAtLeast(0L)
+                                "sourceType" -> sourceType = readLenientString(reader).lowercase(java.util.Locale.ROOT).ifBlank { "github" }
+                                "sourceUrl" -> sourceUrl = readLenientString(reader)
+                                "statsFetchedAt" -> statsFetchedAt = readLenientString(reader)
+                                "repoUrl" -> repoUrl = readLenientString(reader)
+                                "version" -> version = readLenientString(reader)
+                                "antiFeatures" -> {
+                                    if (reader.peek() == android.util.JsonToken.BEGIN_ARRAY) {
+                                        val list = mutableListOf<String>()
+                                        reader.beginArray()
+                                        while (reader.hasNext()) {
+                                            val af = readLenientString(reader)
+                                            if (af.isNotEmpty()) list.add(af)
+                                        }
+                                        reader.endArray()
+                                        antiFeatures = if (list.isEmpty()) emptyList() else list
+                                    } else {
+                                        reader.skipValue()
+                                    }
+                                }
+                                "screenshots" -> {
+                                    if (reader.peek() == android.util.JsonToken.BEGIN_ARRAY) {
+                                        val list = mutableListOf<String>()
+                                        reader.beginArray()
+                                        while (reader.hasNext()) {
+                                            val s = readLenientString(reader)
+                                            if (s.isNotEmpty()) list.add(s)
+                                        }
+                                        reader.endArray()
+                                        screenshots = CatalogUtils.sanitizeScreenshotUrls(list)
+                                    } else {
+                                        reader.skipValue()
+                                    }
+                                }
+                                else -> reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+
+                        val pkgKey = pkg.lowercase(java.util.Locale.ROOT)
+                        if (name.isEmpty() || pkg.isEmpty() || repo.isEmpty() || !seenPkgs.add(pkgKey)) continue
+                        val effectiveDl = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
+                        val sourceLabel = when (sourceType) {
+                            "fdroid" -> "F-Droid"
+                            "izzyondroid" -> "IzzyOnDroid"
+                            "gitlab" -> "GitLab"
+                            "codeberg" -> "Codeberg"
+                            "direct" -> "Official site"
+                            else -> "GitHub"
+                        }
+                        apps.add(
+                            StoreApp(
+                                name = name,
+                                packageName = pkg,
+                                repo = repo,
+                                category = category,
+                                description = description,
+                                license = license,
+                                featured = featured,
+                                color = color,
+                                iconUrl = iconUrl,
+                                avatarUrl = avatarUrl,
+                                stars = stars,
+                                latestDownloads = latestDownloads,
+                                sourceType = sourceType,
+                                sourceUrl = sourceUrl,
+                                totalDownloads = totalDownloads,
+                                statsFetchedAt = statsFetchedAt,
+                                repoUrl = repoUrl,
+                                version = version,
+                                antiFeatures = antiFeatures,
+                                screenshots = screenshots,
+                                precomputedMetaLine = "$category • $license",
+                                precomputedStarsLabel = if (stars > 0) CatalogUtils.formatCount(stars) else "",
+                                precomputedDownloadsLabel = if (effectiveDl > 0L) CatalogUtils.formatCountLong(effectiveDl) else "",
+                                precomputedMonogram = name.take(1).uppercase(java.util.Locale.ROOT),
+                                precomputedSearchIndex = CatalogUtils.buildSearchIndex(
+                                    name, category, license, description, repo, pkg, sourceLabel
+                                )
+                            )
+                        )
+                    } catch (_: Exception) {
+                        // Skip a single malformed entry without losing the whole catalog
+                        try { reader.skipValue() } catch (_: Exception) {}
+                    }
+                }
+                reader.endArray()
+            }
         }
+        apps
     } catch (_: Exception) {
         emptyList()
     }
@@ -162,7 +298,7 @@ object CatalogRepository {
     fun getCachedRelease(repo: String): ReleaseInfo? = releaseCache[repo]
 
     fun getCachedRelease(app: StoreApp): ReleaseInfo? =
-        releaseCache[app.releaseCacheKey] ?: releaseCache[app.repo]
+        releaseCache[app.releaseCacheKey]
 
     fun getCachedRepoHealth(repo: String): RepoHealth? = repoHealthCache[repo]
 
@@ -171,52 +307,73 @@ object CatalogRepository {
     private val etagBodyCache = ConcurrentHashMap<String, String>()
 
     private fun httpGet(url: String, accept: String = "application/json"): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "OpenFree-Store/1.4.2 (Android)")
-            etagCache[url]?.let { setRequestProperty("If-None-Match", it) }
-            connectTimeout = 15_000
-            readTimeout = 15_000
-        }
-        try {
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                etagBodyCache[url]?.let { return it }
+        var currentUrl = url
+        for (hop in 0..6) {
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                throw IOException("Blocked non-HTTPS request URL.")
             }
-            if (code !in 200..299) {
-                if ((code == 403 || code == 429) && url.contains("api.github.com")) {
-                    val resetEpoch = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
-                    val retryAfter = conn.getHeaderField("Retry-After")?.toLongOrNull()
-                    val now = System.currentTimeMillis()
-                    githubRateLimitedUntilMs = when {
-                        retryAfter != null && retryAfter > 0 -> now + (retryAfter * 1000L).coerceAtMost(10 * 60_000L)
-                        resetEpoch != null && resetEpoch * 1000L > now -> (resetEpoch * 1000L).coerceAtMost(now + 10 * 60_000L)
-                        else -> now + 2 * 60_000L
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", accept)
+                setRequestProperty("User-Agent", "OpenFree-Store/1.5.0 (Android)")
+                etagCache[url]?.let { setRequestProperty("If-None-Match", it) }
+                connectTimeout = 15_000
+                readTimeout = 15_000
+            }
+            try {
+                val code = conn.responseCode
+                if (CatalogUtils.isRedirectStatus(code)) {
+                    val loc = conn.getHeaderField("Location")
+                    currentUrl = CatalogUtils.resolveHttpRedirect(currentUrl, loc)
+                        ?: throw IOException("Invalid or insecure redirect (HTTP $code).")
+                    continue
+                }
+                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                    val cached = etagBodyCache[url]
+                    if (cached != null) return cached
+                    throw IOException("Cached metadata expired; please retry.")
+                }
+                if (code !in 200..299) {
+                    val rlRemaining = conn.getHeaderField("X-RateLimit-Remaining")
+                    val isRateLimit = code == 429 || (code == 403 && (rlRemaining == "0" || rlRemaining == null))
+                    if (isRateLimit && currentUrl.contains("api.github.com")) {
+                        val resetEpoch = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+                        val retryAfter = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                        val now = System.currentTimeMillis()
+                        githubRateLimitedUntilMs = when {
+                            retryAfter != null && retryAfter > 0 -> now + (retryAfter * 1000L).coerceAtMost(10 * 60_000L)
+                            resetEpoch != null && resetEpoch * 1000L > now -> (resetEpoch * 1000L).coerceAtMost(now + 10 * 60_000L)
+                            else -> now + 2 * 60_000L
+                        }
                     }
+                    val friendly = when (code) {
+                        403, 429 -> "Rate limit reached. Using cached data if available; try again in a few minutes."
+                        404 -> "Repository or release not found."
+                        in 500..599 -> "Server is temporarily unavailable (HTTP $code)."
+                        else -> "Server returned HTTP $code."
+                    }
+                    throw IOException(friendly)
                 }
-                val friendly = when (code) {
-                    403, 429 -> "Rate limit reached. Using cached data if available; try again in a few minutes."
-                    404 -> "Repository or release not found."
-                    in 500..599 -> "Server is temporarily unavailable (HTTP $code)."
-                    else -> "Server returned HTTP $code."
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
+                    if (etagCache.size >= MAX_ETAG_ENTRIES) {
+                        etagCache.clear()
+                        etagBodyCache.clear()
+                    }
+                    etagCache[url] = etag
+                    etagBodyCache[url] = body
                 }
-                throw IOException(friendly)
+                return body
+            } catch (e: UnknownHostException) {
+                throw IOException("No internet connection. Check your network and retry.", e)
+            } catch (e: SocketTimeoutException) {
+                throw IOException("Connection timed out.", e)
+            } finally {
+                conn.disconnect()
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
-                etagCache[url] = etag
-                etagBodyCache[url] = body
-            }
-            return body
-        } catch (e: UnknownHostException) {
-            throw IOException("No internet connection. Check your network and retry.", e)
-        } catch (e: SocketTimeoutException) {
-            throw IOException("Connection timed out.", e)
-        } finally {
-            conn.disconnect()
         }
+        throw IOException("Too many redirects.")
     }
 
     private fun githubGet(url: String): String {
@@ -360,15 +517,31 @@ object CatalogRepository {
         val json = JSONObject(httpGet(apiUrl))
         val pkgs = json.optJSONArray("packages") ?: JSONArray()
         if (pkgs.length() == 0) throw IOException("No published builds found on $channelLabel.")
-        val latest = pkgs.getJSONObject(0)
+        val suggestedVc = json.optLong("suggestedVersionCode", -1L)
+        var chosen = pkgs.optJSONObject(0)
+        var bestVc = chosen?.optLong("versionCode", 0L) ?: 0L
+        for (i in 0 until pkgs.length()) {
+            val cand = pkgs.optJSONObject(i) ?: continue
+            val vc = cand.optLong("versionCode", 0L)
+            if (suggestedVc > 0L && vc == suggestedVc) {
+                chosen = cand
+                break
+            }
+            if (vc > bestVc) {
+                bestVc = vc
+                chosen = cand
+            }
+        }
+        val latest = chosen ?: throw IOException("No valid package entry on $channelLabel.")
         val vc = latest.optLong("versionCode", 0L)
         val vn = latest.optString("versionName", vc.toString()).ifBlank { vc.toString() }
         val addedMs = latest.optLong("added", 0L)
         val publishedAt = if (addedMs > 0L) {
             java.time.Instant.ofEpochMilli(addedMs).toString()
         } else ""
+        val encodedPkg = java.net.URLEncoder.encode(packageName, "UTF-8")
         val apkName = "${packageName}_${vc}.apk"
-        val apkUrl = "$repoBase/$apkName"
+        val apkUrl = "$repoBase/${encodedPkg}_${vc}.apk"
         val asset = ReleaseAsset(
             name = apkName,
             downloadUrl = apkUrl,
@@ -398,13 +571,15 @@ object CatalogRepository {
         val arr = JSONArray(httpGet("https://gitlab.com/api/v4/projects/$encoded/releases?per_page=5"))
         for (i in 0 until arr.length()) {
             val rel = arr.optJSONObject(i) ?: continue
+            if (rel.optBoolean("upcoming_release", false)) continue
             val links = rel.optJSONObject("assets")?.optJSONArray("links") ?: JSONArray()
             val rawAssets = mutableListOf<ReleaseAsset>()
             for (j in 0 until links.length()) {
                 val l = links.optJSONObject(j) ?: continue
                 val url = l.optString("direct_asset_url").ifBlank { l.optString("url") }.trim()
-                val name = l.optString("name").ifBlank { url.substringAfterLast('/') }.trim()
-                if ((name.endsWith(".apk", ignoreCase = true) || url.endsWith(".apk", ignoreCase = true)) && url.startsWith("https://")) {
+                val urlPath = url.substringBefore('?')
+                val name = l.optString("name").ifBlank { urlPath.substringAfterLast('/') }.trim()
+                if ((name.endsWith(".apk", ignoreCase = true) || urlPath.endsWith(".apk", ignoreCase = true)) && url.startsWith("https://", ignoreCase = true)) {
                     val finalName = if (name.endsWith(".apk", ignoreCase = true)) name else "$name.apk"
                     rawAssets += ReleaseAsset(
                         name = finalName,
@@ -426,7 +601,7 @@ object CatalogRepository {
                     body = rel.optString("description", "").trim(),
                     publishedAt = rel.optString("released_at", "").trim(),
                     pageUrl = rel.optJSONObject("_links")?.optString("self")
-                        ?.takeIf { it.startsWith("https://") }
+                        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
                         ?: "https://gitlab.com/$slug/-/releases",
                     assets = scored,
                     fetchedAtMillis = System.currentTimeMillis()
@@ -443,13 +618,16 @@ object CatalogRepository {
             .removePrefix("http://codeberg.org/")
             .trim('/')
         val json = JSONObject(httpGet("https://codeberg.org/api/v1/repos/$slug/releases/latest"))
+        if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
+            throw IOException("Latest Codeberg release is a draft or prerelease.")
+        }
         val assetsArr = json.optJSONArray("assets") ?: JSONArray()
         val rawAssets = mutableListOf<ReleaseAsset>()
         for (i in 0 until assetsArr.length()) {
             val a = assetsArr.optJSONObject(i) ?: continue
             val n = a.optString("name").trim()
             val url = a.optString("browser_download_url").trim()
-            if (n.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
+            if (n.endsWith(".apk", ignoreCase = true) && url.startsWith("https://", ignoreCase = true)) {
                 rawAssets += ReleaseAsset(
                     name = n,
                     downloadUrl = url,
@@ -467,7 +645,9 @@ object CatalogRepository {
             releaseName = json.optString("name", "").trim(),
             body = json.optString("body", "").trim(),
             publishedAt = json.optString("published_at", "").trim(),
-            pageUrl = json.optString("html_url", "https://codeberg.org/$slug/releases"),
+            pageUrl = json.optString("html_url", "https://codeberg.org/$slug/releases")
+                .takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: "https://codeberg.org/$slug/releases",
             assets = scored,
             fetchedAtMillis = System.currentTimeMillis()
         )
@@ -475,10 +655,10 @@ object CatalogRepository {
 
     private fun fetchDirectRelease(app: StoreApp): ReleaseInfo {
         val url = app.sourceUrl.trim()
-        if (!url.startsWith("https://")) throw IOException("No valid HTTPS download URL configured.")
+        if (!url.startsWith("https://", ignoreCase = true)) throw IOException("No valid HTTPS download URL configured.")
         val fileName = CatalogUtils.sanitizeApkFileName(url.substringAfterLast('/'), app.packageName)
         return ReleaseInfo(
-            tag = "latest",
+            tag = app.version.ifBlank { "latest" },
             releaseName = "${app.name} (Official site)",
             body = "Direct HTTPS APK from the project's official distribution channel.",
             publishedAt = "",
@@ -526,14 +706,18 @@ object CatalogRepository {
         } catch (_: Exception) {}
     }
 
-    fun openUrl(context: Context, url: String): Boolean = try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: Exception) {
-        false
+    fun openUrl(context: Context, url: String): Boolean {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun launchInstalledApp(context: Context, packageName: String): Boolean = try {
@@ -569,9 +753,9 @@ object CatalogRepository {
 
     fun shareApp(context: Context, app: StoreApp) {
         val text = buildString {
-            append("${app.name} (${app.license})\n")
+            append("${app.name} (${app.license}) via ${app.sourceLabel}\n")
             append("${app.description}\n")
-            append("Source: https://github.com/${app.repo}")
+            append("Source: ${app.sourceRepoWebUrl}")
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

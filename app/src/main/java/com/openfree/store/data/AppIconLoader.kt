@@ -156,11 +156,11 @@ object AppIconLoader {
 
     private fun candidateUrls(app: StoreApp): List<String> = buildList(2) {
         val primary = app.iconUrl.trim()
-        if (primary.startsWith("https://") || primary.startsWith("http://")) add(primary)
+        if (primary.startsWith("https://", ignoreCase = true)) add(primary)
         val avatar = app.avatarUrl.trim()
-        if ((avatar.startsWith("https://") || avatar.startsWith("http://")) && avatar != primary) {
+        if (avatar.startsWith("https://", ignoreCase = true) && avatar != primary) {
             add(avatar)
-        } else if (isEmpty()) {
+        } else if (isEmpty() && app.isGithubHostedRepo) {
             val owner = app.repo.substringBefore('/').trim()
             if (owner.isNotBlank()) add("https://github.com/$owner.png?size=160")
         }
@@ -240,12 +240,32 @@ object AppIconLoader {
         }
     }
 
+    private const val MAX_ICON_BYTES = 2 * 1024 * 1024 // 2 MB cap to prevent OOM
+
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n == -1) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     private fun readFromDisk(context: Context, hKey: String): Bitmap? {
         return try {
             val file = File(cacheDir(context), "$hKey.img")
-            if (!file.exists() || file.length() < MIN_VALID_IMAGE_BYTES) return null
-            decodeDownsampled(file.readBytes(), MAX_ICON_PX)
+            if (!file.exists() || file.length() < MIN_VALID_IMAGE_BYTES || file.length() > MAX_ICON_BYTES) return null
+            val bytes = file.inputStream().use { readBoundedBytes(it, MAX_ICON_BYTES) } ?: return null
+            decodeDownsampled(bytes, MAX_ICON_PX)
         } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            memoryCache.evictAll()
             null
         }
     }
@@ -254,11 +274,12 @@ object AppIconLoader {
         var currentUrl = urlString
         var redirects = 0
         while (redirects <= 4) {
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) return null
             val conn = try {
                 (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "OpenFree-Store/1.4.1 (Android)")
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "OpenFree-Store/1.5.0 (Android)")
                     setRequestProperty("Accept", "image/png,image/webp,image/jpeg,image/*;q=0.8")
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
@@ -268,16 +289,17 @@ object AppIconLoader {
             }
             try {
                 val code = conn.responseCode
-                if (code in listOf(301, 302, 303, 307, 308)) {
-                    val loc = conn.getHeaderField("Location") ?: return null
-                    currentUrl = URL(URL(currentUrl), loc).toString()
+                if (CatalogUtils.isRedirectStatus(code)) {
+                    val loc = conn.getHeaderField("Location")
+                    currentUrl = CatalogUtils.resolveHttpRedirect(currentUrl, loc) ?: return null
                     redirects++
                     continue
                 }
                 if (code !in 200..299) return null
                 val contentType = conn.contentType?.lowercase().orEmpty()
                 if (contentType.isNotBlank() && !contentType.startsWith("image/")) return null
-                val bytes = conn.inputStream.use { it.readBytes() }
+                if (conn.contentLengthLong > MAX_ICON_BYTES) return null
+                val bytes = conn.inputStream.use { readBoundedBytes(it, MAX_ICON_BYTES) } ?: return null
                 if (bytes.size < MIN_VALID_IMAGE_BYTES) return null
                 val bitmap = decodeDownsampled(bytes, MAX_ICON_PX) ?: return null
                 try {
@@ -289,6 +311,9 @@ object AppIconLoader {
                 }
                 return bitmap
             } catch (_: Exception) {
+                return null
+            } catch (_: OutOfMemoryError) {
+                memoryCache.evictAll()
                 return null
             } finally {
                 conn.disconnect()
@@ -311,7 +336,7 @@ object AppIconLoader {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-            if (raw.width > targetPx * 2 || raw.height > targetPx * 2) {
+            if (raw.width > targetPx || raw.height > targetPx) {
                 val scale = targetPx.toFloat() / maxOf(raw.width, raw.height).toFloat()
                 val nw = (raw.width * scale).toInt().coerceAtLeast(1)
                 val nh = (raw.height * scale).toInt().coerceAtLeast(1)
@@ -323,13 +348,16 @@ object AppIconLoader {
             }
         } catch (_: Exception) {
             null
+        } catch (_: OutOfMemoryError) {
+            memoryCache.evictAll()
+            null
         }
     }
 
     fun clearMemoryCache() {
         memoryCache.evictAll()
         failedUrls.clear()
-        notInstalledPackages.clear()
+        // Keep notInstalledPackages negative cache intact to avoid synchronous Binder IPC storm on recompose
     }
 
     fun diskCacheSizeBytes(context: Context): Long {

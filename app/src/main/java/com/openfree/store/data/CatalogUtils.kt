@@ -303,7 +303,19 @@ object CatalogUtils {
                 else -> "No published release with APK found"
             }
         )
-        return listOf(publicCheck, activeCheck, licenseCheck, apkCheck)
+        val exclusionReason = checkHardExclusion(
+            packageName = "",
+            name = health.fullName.substringAfter('/'),
+            repo = health.fullName,
+            sourceUrl = health.htmlUrl,
+            description = health.description
+        )
+        val policyCheck = SubmissionCheckItem(
+            label = "Legal & safety policy",
+            passed = exclusionReason == null,
+            detail = exclusionReason?.let { "Excluded ($it)" } ?: "No blocked patterns matched"
+        )
+        return listOf(publicCheck, activeCheck, licenseCheck, apkCheck, policyCheck)
     }
 
     /** Generate a properly escaped single-line catalog.json entry for PR submissions. */
@@ -637,16 +649,19 @@ object CatalogUtils {
         }
     }
 
-    /** Deterministically find real similar apps by category first, then license. */
+    /** Deterministically find real similar apps by category first, then license, ranked by featured and stars. */
     fun findSimilarApps(target: StoreApp, catalog: List<StoreApp>, limit: Int = 5): List<StoreApp> {
         val others = catalog.filterNot { it.packageName == target.packageName }
+        val ranking = compareByDescending<StoreApp> { it.featured }
+            .thenByDescending { it.stars }
+            .thenBy { it.name.lowercase(Locale.ROOT) }
         val sameCategory = others.filter { it.category.equals(target.category, ignoreCase = true) }
-            .sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+            .sortedWith(ranking)
         if (sameCategory.size >= limit) return sameCategory.take(limit)
         val sameCategoryPkgs = sameCategory.map { it.packageName }.toSet()
         val sameLicense = others.filter {
             it.packageName !in sameCategoryPkgs && it.license.equals(target.license, ignoreCase = true)
-        }.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+        }.sortedWith(ranking)
         return (sameCategory + sameLicense).take(limit)
     }
 
@@ -1002,5 +1017,294 @@ object CatalogUtils {
         val t = rawProgress.coerceIn(0f, 1f)
         val inv = 1f - t
         return 1f - (inv * inv * inv)
+    }
+
+    private val sourceRepoSlugRegex = Regex("^[A-Za-z0-9._~-]+/[A-Za-z0-9._~/-]+$")
+
+    /** Validate non-GitHub source repository slugs (allows GitLab subgroups and SourceHut ~user/repo, rejects '..'). */
+    fun validateSourceRepoSlug(repo: String): Boolean {
+        val trimmed = repo.trim()
+        return !trimmed.contains("..") && !trimmed.contains("//") && !trimmed.endsWith("/") &&
+            sourceRepoSlugRegex.matches(trimmed)
+    }
+
+    /** Generate a collision-free APK filename scoped by packageName + releaseTag so apps with app-release.apk never clash. */
+    fun buildUniqueApkFileName(packageName: String, releaseTag: String, rawName: String?, fallbackName: String): String {
+        val pkgSafe = packageName.lowercase(Locale.ROOT).replace(invalidFileCharsRegex, "_").trim('_').take(48)
+        val tagSafe = releaseTag.replace(invalidFileCharsRegex, "_").trim('_', '.').take(24)
+        val base = sanitizeApkFileName(rawName, fallbackName)
+        return buildString {
+            if (pkgSafe.isNotEmpty()) append(pkgSafe).append("__")
+            if (tagSafe.isNotEmpty()) append(tagSafe).append("__")
+            append(base)
+        }
+    }
+
+    /** Verify an HTTP 206 Content-Range header starts exactly at the requested resume offset. */
+    fun isValidContentRange(contentRangeHeader: String?, expectedOffset: Long): Boolean {
+        if (expectedOffset <= 0L) return true
+        if (contentRangeHeader.isNullOrBlank()) return false
+        val trimmed = contentRangeHeader.trim().lowercase(Locale.ROOT)
+        return trimmed.startsWith("bytes $expectedOffset-")
+    }
+
+    /** F-Droid anti-features that disqualify an app from OpenFree Store. */
+    val EXCLUDED_ANTI_FEATURES: Set<String> = setOf(
+        "Tracking", "Ads", "NonFreeComp", "NonFreeDep", "NonFreeAdd", "NonFreeAssets",
+        "UpstreamNonFree", "NoSourceSince", "SourceArchived", "KnownVuln",
+        "DisabledAlgorithm", "NSFW", "ApplicationDebuggable"
+    )
+
+    /** Informational network anti-features allowed only when explicitly labeled to users. */
+    val ALLOWED_LABELED_ANTI_FEATURES: Set<String> = setOf("NonFreeNet", "TetheredNet")
+
+    /** Plain-English honest explanation for a labeled F-Droid anti-feature code. */
+    fun antiFeatureLabel(code: String): String = when (code) {
+        "NonFreeNet" -> "Connects to a non-free network service"
+        "TetheredNet" -> "Depends on a specific central server/service"
+        else -> code
+    }
+
+    /** Hard-excluded package IDs (legal safety: Morphe/ReVanced/modded/piracy/gambling). */
+    val HARD_EXCLUDED_PACKAGES: Set<String> = setOf(
+        "com.mgoogle.android.gms",
+        "app.morphe.manager",
+        "app.revanced.manager",
+        "app.revanced.android.gms",
+        "bluepie.ad_silence",
+        "com.nikhil.yt",
+        "jp.nonbili.noutube",
+        "ru.ra66it.updaterforspotify",
+        "dev.sumanth.spd",
+        "net.yolosec.routerkeygen2",
+        "com.example.flut_crack",
+        "com.google.android.projection.gearhead.xunlocked",
+        "com.thermatk.android.xf.fakegapps",
+        "inc.whew.android.fakegapps",
+        "eu.rafareborn.biometricbypass",
+        "com.dd3boh.outertune",
+        "com.zionhuang.music",
+        "com.malopieds.innertune",
+        "com.maxrave.simpmusic",
+        "com.metrolist.music",
+        "com.maloy.muzza",
+        "com.kuromusic",
+        "com.sakayori.music",
+        "dev.skye.intertune",
+        "fr.lulu.unison",
+        "me.knighthat.kreate",
+        "net.m4j.vimusic",
+        "ca.ilianokokoro.umihi.music",
+        "com.vivi.vivimusic",
+        "moe.koiverse.archivetune",
+        "oss.krtirtho.spotube",
+        "com.mediasave",
+        "com.rjnsdev.linklift.app",
+        "com.tharunbirla.fetchit",
+        "com.vakarux.instadownload",
+        "net.schueller.instarepost",
+        "com.prajwalch.torrentsearch",
+        "org.transdroid.search",
+        "webtor.app",
+        "ru.yourok.torrserve",
+        "io.github.landwarderer.futon",
+        "com.samyak.iptvminepro",
+        "org.knightstalker.app",
+        "com.broscr.iptvplayer",
+        "com.example.forgottenumbrella.cardboardmuseum",
+        "com.github.saikcaskey.pokertracker",
+        "com.huntercoles.pokerpayout",
+        "com.vectorlogic.blackjackcounter",
+        "crypto.o0o0o0o0o.games.blackjack",
+        "eu.veldsoft.tuty.fruty.slot",
+        "eu.veldsoft.vitosha.blackjack",
+        "eu.veldsoft.vitosha.poker.odds",
+        "org.golden_ticket.golden_ticket",
+        // Post-audit v1.5.0 legal/safety/duplicate exclusions
+        "com.noaisu.lolisnatcher",
+        "com.yosefario.nclientv3",
+        "dev.wath.openlibextended",
+        "com.utazukin.ichaival",
+        "com.github.raoxwup.haka_comic",
+        "top.fumiama.copymanga",
+        "ceui.pixiv",
+        "com.meteor.kikoeruflutter",
+        "moe.rukamori.archivetune",
+        "moe.rukamori.archivetune.lite",
+        "io.github.aedev.flow",
+        "re.muwmix.yumaplayer",
+        "com.convx.music",
+        "com.ivor.ivormusic",
+        "com.music.bitchord",
+        "com.nevar.nzik.foss",
+        "dev.citali.lunartune",
+        "com.alexjames.applemusic",
+        "app.fujitone",
+        "r.r.refreezer",
+        "com.harsh.shah.saavnmp3",
+        "dev.melodify.uranophilelab",
+        "ls.bloomee.musicplayer",
+        "com.anandnet.harmonymusic",
+        "com.tiefensuche.soundcrowd",
+        "org.mosad.teapod",
+        "io.pockets.musicbestsp",
+        "com.fazilvk.fluxtube",
+        "com.skipii",
+        "com.yuno",
+        "com.sutube",
+        "app.pluto",
+        "com.hhst.litube",
+        "dev.begati.youtubeauto",
+        "app.smarttube.fdroid",
+        "me.jaival.sponsorskip",
+        "com.abhinavxt.debforge",
+        "dev.beamlak.flixquest_v2",
+        "com.ivor.openstream",
+        "com.fenyx.jtv",
+        "com.phstudio.freetv",
+        "com.tiwee.media",
+        "com.kl3jvi.animity",
+        "com.example.knkpanime",
+        "com.predidit.kazumi",
+        "dev.daika.davy",
+        "com.xanyme.app",
+        "com.aniarab.app",
+        "com.lanlinju.animius",
+        "com.github.avbox.osc",
+        "com.amanoteam.kahon",
+        "app.komikku",
+        "dev.mirutime.app",
+        "app.xreader",
+        "org.forthecommunity.torrentsdigger",
+        "com.torrents_csv_android",
+        "hu.tagsoft.ttorrent.search",
+        "com.pg_axis.ytcnv",
+        "com.hazel.android",
+        "app.grab.grab",
+        "com.deniscerri.ytdl",
+        "rs.in.dbase.downloader",
+        "fr.odrevet.youtube_dl_kivy",
+        "com.material.downloader",
+        "com.sahalikhon.nabbo",
+        "com.example.audiodownloader",
+        "cc.kafuu.bilidownload",
+        "io.github.akarimarisa.tumblrdownloader",
+        "com.myallvideobrowser",
+        "com.mvrk.vrka",
+        "com.opdownloader.app",
+        "com.universaldownloader.universal_downloader_mobile",
+        "org.strigate.ferrot",
+        "io.github.jqssun.gpssetter",
+        "eu.hxreborn.phdp",
+        "eu.hxreborn.cleanshare",
+        "eu.hxreborn.remembermysort",
+        "com.droidrooter.virtualnet",
+        "com.clipvault.app",
+        "com.sal.privacykit.lite",
+        "org.schabi.stethox",
+        "io.github.ephemera42.tapjackingbypass",
+        "config.applicationid",
+        "com.nahnah.florid",
+        "com.scariflabs.horus",
+        "de.monocles.browser.standard"
+    )
+
+    private val hardExcludedPatterns: List<Pair<String, Regex>> = listOf(
+        "morphe" to Regex("\\bmorphe\\b", RegexOption.IGNORE_CASE),
+        "revanced/vanced" to Regex("\\b(revanced|vanced|rvx|xmanager|instander|aeroinsta|honista|lucky\\s*patcher|lspatch)\\b", RegexOption.IGNORE_CASE),
+        "modded/patched-client" to Regex("\\b(modded\\s+apk|patched\\s+(?:youtube|spotify|instagram|tiktok|reddit|whatsapp|snapchat|twitter|discord)|youtube\\s+(?:morphe|patch|premium\\s+free)|spotify\\s+(?:mod|patch|ad[- ]?free|downloader)|ad[- ]?block(?:ing)?\\s+patch|premium\\s+unlocked|crack(?:ed)?\\s+apk)\\b", RegexOption.IGNORE_CASE),
+        "piracy/keygen" to Regex("\\b(keygen|warez|crack\\s+hashes|dictionary\\s+attack|drm\\s+bypass|piracy|torrent\\s+search|stream\\s+torrents|iptv\\s+stalker|magisk\\s+module)\\b", RegexOption.IGNORE_CASE),
+        "gambling" to Regex("\\b(casino|gambl(?:e|ing|er)|slot\\s+machine|sportsbook|card[- ]counting|blackjack|roulette\\s+bet|lottery\\s+sim|texas\\s+hold'?em|poker\\s+(?:payout|tracker|odds))\\b", RegexOption.IGNORE_CASE),
+        "nsfw/adult" to Regex("\\b(nsfw|hentai|nhentai|e-?hentai|exhentai|ehviewer|pornograph|erotica?|onlyfans|chaturbate|rule34|gelbooru|danbooru|xxx\\s+video)\\b", RegexOption.IGNORE_CASE),
+        "spyware-product" to Regex("\\b(stalkerware\\s+tool|spy\\s+app|hidden\\s+call\\s+recorder|stealth\\s+tracker|keylogger|sms\\s+interceptor)\\b", RegexOption.IGNORE_CASE),
+        "xposed/lsposed" to Regex("\\b(xposed|lsposed|lspatch)\\b", RegexOption.IGNORE_CASE),
+        "nsfw/booru/doujin" to Regex("\\b(booru|doujinshi|nclient|nhentai|e-?hentai|exhentai|ehviewer)\\b", RegexOption.IGNORE_CASE),
+        "debrid/shadow-lib" to Regex("\\b(real[- ]debrid|alldebrid|torbox|debrid[- ]link|libgen|anna'?s\\s+archive|shadow\\s+librar(?:y|ies))\\b", RegexOption.IGNORE_CASE),
+        "ytm/unofficial-clone" to Regex("\\b(youtube\\s+music|yt\\s+music|ytm\\s+client|sponsorblock|unofficial\\s+(?:jiosaavn|deezer|apple\\s+music|crunchyroll))\\b", RegexOption.IGNORE_CASE)
+    )
+
+    /** Returns an exclusion reason string if an app violates hard legal/safety rules, else null. */
+    fun checkHardExclusion(
+        packageName: String,
+        name: String,
+        repo: String,
+        sourceUrl: String = "",
+        description: String = ""
+    ): String? {
+        if (packageName.lowercase(Locale.ROOT) in HARD_EXCLUDED_PACKAGES) {
+            return "blocked-package:$packageName"
+        }
+        val combined = "$packageName $name $repo $sourceUrl $description"
+        for ((reason, regex) in hardExcludedPatterns) {
+            if (regex.containsMatchIn(combined)) return "blocked-pattern:$reason"
+        }
+        return null
+    }
+
+    /** Precompute a compact lowercase search string once during catalog load to keep search jank-free. */
+    fun buildSearchIndex(
+        name: String,
+        category: String,
+        license: String,
+        description: String,
+        repo: String,
+        packageName: String,
+        sourceLabel: String
+    ): String = "$name\n$category\n$license\n$description\n$repo\n$packageName\n$sourceLabel".lowercase(Locale.ROOT)
+
+    /** Fast multi-token search across precomputed search index (falls back cleanly if unset). */
+    fun matchesSearch(app: StoreApp, rawQuery: String): Boolean {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return true
+        val index = app.precomputedSearchIndex.ifEmpty {
+            buildSearchIndex(
+                app.name, app.category, app.license, app.description,
+                app.repo, app.packageName, app.sourceLabel
+            )
+        }
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (' ' !in lower) return lower in index
+        return lower.split(' ').all { token -> token.isEmpty() || token in index }
+    }
+
+    /** Honest community-stat formatter returning "Unknown" when unavailable instead of fabricating values. */
+    fun formatStatOrUnknown(count: Long, noun: String): String =
+        if (count > 0L) "${formatExactCount(count)} $noun" else "$noun: unknown"
+
+    const val MAX_SCREENSHOTS_PER_APP = 6
+
+    /** Validate, deduplicate (case-insensitively), and cap screenshot URLs (HTTPS-only, preserving order). */
+    fun sanitizeScreenshotUrls(urls: List<String>, maxCount: Int = MAX_SCREENSHOTS_PER_APP): List<String> {
+        if (urls.isEmpty() || maxCount <= 0) return emptyList()
+        val seenLower = HashSet<String>()
+        val result = ArrayList<String>(minOf(urls.size, maxCount))
+        for (raw in urls) {
+            val cleaned = raw.trim()
+            if (!cleaned.startsWith("https://", ignoreCase = true)) continue
+            if (cleaned.length < 12 || cleaned.contains(" ") || cleaned.contains("#")) continue
+            if (seenLower.add(cleaned.lowercase(Locale.ROOT))) {
+                result.add(cleaned)
+                if (result.size >= maxCount) break
+            }
+        }
+        return if (result.isEmpty()) emptyList() else result
+    }
+
+    /** Derive an honest attribution label from an official screenshot URL's host. */
+    fun screenshotSourceLabel(url: String): String {
+        val host = try {
+            URI(url).host?.removePrefix("www.")?.lowercase(Locale.ROOT).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return when {
+            host == "f-droid.org" || host.endsWith(".f-droid.org") -> "F-Droid"
+            host == "apt.izzysoft.de" || host.endsWith(".izzysoft.de") -> "IzzyOnDroid"
+            host == "raw.githubusercontent.com" || host == "github.com" || host.endsWith(".githubusercontent.com") -> "GitHub"
+            host == "codeberg.org" -> "Codeberg"
+            host == "gitlab.com" -> "GitLab"
+            host.isNotBlank() -> host
+            else -> "Official source"
+        }
     }
 }

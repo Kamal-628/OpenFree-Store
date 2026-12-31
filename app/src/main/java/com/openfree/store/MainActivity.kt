@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CatalogRepository.initDiskCache(this)
+        com.openfree.store.ui.components.MotionPrefs.init(this)
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
@@ -123,13 +124,13 @@ fun OpenFreeApp(
 
     var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
     var catalogLoaded by remember { mutableStateOf(false) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.2" }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.5.0" }
     val appVersionCode = remember {
         try {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             PackageInfoCompat.getLongVersionCode(info).toInt()
         } catch (_: Exception) {
-            7
+            8
         }
     }
 
@@ -177,12 +178,14 @@ fun OpenFreeApp(
     var checkingSelfUpdate by remember { mutableStateOf(false) }
     var selfUpdateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
 
+    val appContext = remember(context) { context.applicationContext }
+
     // Initial catalog load + single-IPC installed-package scan off the main thread
     LaunchedEffect(Unit) {
         thread(name = "openfree-startup-load") {
-            val loaded = CatalogRepository.loadCatalog(context)
-            val scanned = CatalogRepository.scanInstalledCatalogPackages(context, loaded)
-            val cached = DownloadInstaller.reconcileCachedApks(context, scanned)
+            val loaded = CatalogRepository.loadCatalog(appContext)
+            val scanned = CatalogRepository.scanInstalledCatalogPackages(appContext, loaded)
+            val cached = DownloadInstaller.reconcileCachedApks(appContext, scanned)
             mainHandler.post {
                 apps = loaded
                 installedMap = scanned
@@ -195,7 +198,7 @@ fun OpenFreeApp(
     fun refreshCachedApks() {
         val snapshotInstalled = installedMap
         thread(name = "openfree-apk-reconcile") {
-            val reconciled = DownloadInstaller.reconcileCachedApks(context, snapshotInstalled)
+            val reconciled = DownloadInstaller.reconcileCachedApks(appContext, snapshotInstalled)
             mainHandler.post {
                 cachedApksMap = reconciled
             }
@@ -207,9 +210,9 @@ fun OpenFreeApp(
         val snapshotApps = apps
         if (snapshotApps.isEmpty()) return
         thread(name = "openfree-resume-scan") {
-            val freshInstalled = CatalogRepository.scanInstalledCatalogPackages(context, snapshotApps)
-            val freshCached = DownloadInstaller.reconcileCachedApks(context, freshInstalled)
-            val canInstall = context.packageManager.canRequestPackageInstalls()
+            val freshInstalled = CatalogRepository.scanInstalledCatalogPackages(appContext, snapshotApps)
+            val freshCached = DownloadInstaller.reconcileCachedApks(appContext, freshInstalled)
+            val canInstall = appContext.packageManager.canRequestPackageInstalls()
             mainHandler.post {
                 val changed = freshInstalled != installedMap || freshCached != cachedApksMap || canInstall != canInstallPackages
                 installedMap = freshInstalled
@@ -456,47 +459,75 @@ fun OpenFreeApp(
         val targets = apps.filter { it.packageName in installedMap }
         if (targets.isEmpty() || checkingAllUpdates) return
         checkingAllUpdates = true
-        var remaining = targets.size
-        val foundNames = mutableListOf<String>()
-        var failCount = 0
+        val total = targets.size
+        val foundNames = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val remaining = java.util.concurrent.atomic.AtomicInteger(total)
+        val failCount = java.util.concurrent.atomic.AtomicInteger(0)
 
-        targets.forEach { app ->
-            checkSingleUpdate(app, forceRefresh = forceRefresh) { state ->
-                when (state) {
-                    is UpdateState.UpdateAvailable -> foundNames += "${app.name} ${state.release.tag}"
-                    is UpdateState.Failed -> failCount++
-                    else -> Unit
-                }
-                remaining--
-                if (remaining <= 0) {
-                    checkingAllUpdates = false
-                    val now = System.currentTimeMillis()
-                    lastCheckedMillis = now
-                    CatalogRepository.saveLastUpdateCheck(context, now)
-                    val summary = when {
-                        foundNames.isNotEmpty() -> "${foundNames.size} ${if (foundNames.size == 1) "update" else "updates"} found"
-                        failCount == targets.size -> "Check failed ($failCount errors)"
-                        failCount > 0 -> "Checked ${targets.size} ($failCount failed)"
-                        else -> "All ${targets.size} installed apps up to date"
+        thread(name = "openfree-update-all") {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4.coerceAtMost(total))
+            try {
+                targets.forEach { app ->
+                    val installed = installedMap[app.packageName]
+                    if (installed == null) {
+                        remaining.decrementAndGet()
+                        return@forEach
                     }
-                    updateHistory = CatalogRepository.appendUpdateHistory(
-                        context,
-                        UpdateHistoryEntry(
-                            timestampMillis = now,
-                            checkedCount = targets.size,
-                            updatesFound = foundNames.size,
-                            failedCount = failCount,
-                            summary = summary,
-                            updatedApps = foundNames.toList()
-                        )
-                    )
+                    pool.execute {
+                        mainHandler.post {
+                            updateStates = updateStates + (app.packageName to UpdateState.Checking)
+                        }
+                        val result = try {
+                            val rel = CatalogRepository.fetchLatestRelease(app, forceRefresh = forceRefresh)
+                            if (CatalogUtils.isNewer(rel.tag, installed)) {
+                                foundNames.add("${app.name} ${rel.tag}")
+                                UpdateState.UpdateAvailable(installed, rel)
+                            } else {
+                                UpdateState.UpToDate(installed, rel.tag)
+                            }
+                        } catch (e: Exception) {
+                            failCount.incrementAndGet()
+                            UpdateState.Failed(e.message ?: "Network error")
+                        }
+                        val left = remaining.decrementAndGet()
+                        mainHandler.post {
+                            updateStates = updateStates + (app.packageName to result)
+                            if (left <= 0) {
+                                checkingAllUpdates = false
+                                val now = System.currentTimeMillis()
+                                lastCheckedMillis = now
+                                CatalogRepository.saveLastUpdateCheck(appContext, now)
+                                val fc = failCount.get()
+                                val foundCopy = synchronized(foundNames) { foundNames.toList() }
+                                val summary = when {
+                                    foundCopy.isNotEmpty() -> "${foundCopy.size} ${if (foundCopy.size == 1) "update" else "updates"} found"
+                                    fc == total -> "Check failed ($fc errors)"
+                                    fc > 0 -> "Checked $total ($fc failed)"
+                                    else -> "All $total installed apps up to date"
+                                }
+                                updateHistory = CatalogRepository.appendUpdateHistory(
+                                    appContext,
+                                    UpdateHistoryEntry(
+                                        timestampMillis = now,
+                                        checkedCount = total,
+                                        updatesFound = foundCopy.size,
+                                        failedCount = fc,
+                                        summary = summary,
+                                        updatedApps = foundCopy
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
+            } finally {
+                pool.shutdown()
             }
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (autoCheckUpdates) {
+    LaunchedEffect(catalogLoaded) {
+        if (catalogLoaded && autoCheckUpdates) {
             checkSelfUpdate(isManual = false)
             if (installedMap.isNotEmpty()) {
                 checkAllUpdates(forceRefresh = false)
@@ -580,13 +611,13 @@ fun OpenFreeApp(
                                                 }
                                             }
                                         ) {
-                                            Icon(icons[index], contentDescription = t.label)
+                                            Icon(icons[index], contentDescription = null)
                                         }
                                     } else {
-                                        Icon(icons[index], contentDescription = t.label)
+                                        Icon(icons[index], contentDescription = null)
                                     }
                                 },
-                                label = { Text(t.label, maxLines = 1) },
+                                label = { Text(t.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = colors.accent,
                                     selectedTextColor = colors.accent,

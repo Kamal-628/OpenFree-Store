@@ -98,7 +98,7 @@ fun SelfUpdateDialog(
                         StatusBanner(
                             icon = Icons.Default.WarningAmber,
                             title = "One-time signing switch",
-                            subtitle = "Your installed copy uses an old debug key. To avoid a PACKAGE CONFLICT with the permanent release key, back up settings, uninstall once, and install ${release.tag}. Future updates will install smoothly over old.",
+                            subtitle = "Your installed copy uses an old debug key. Download ${release.tag} in your browser first (uninstalling removes this app's cached copy), back up settings, uninstall once, then install the browser copy. Future updates install directly.",
                             tint = colors.warning,
                             containerColor = colors.warning.copy(alpha = 0.14f)
                         )
@@ -195,7 +195,20 @@ fun SelfUpdateDialog(
                             Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.warning)
                         }
                         is DownloadState.Failed -> {
-                            Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                                val fb = st.fallbackUrl ?: release.pageUrl
+                                if (fb.startsWith("https://", ignoreCase = true)) {
+                                    TextButton(
+                                        onClick = { com.openfree.store.data.CatalogRepository.openUrl(context, fb) },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Download in browser instead", fontSize = 12.sp)
+                                    }
+                                }
+                            }
                         }
                         DownloadState.Cancelled -> {
                             Text("Download cancelled.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)

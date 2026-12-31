@@ -15,8 +15,9 @@ Starting with **`v1.4.2` (`versionCode = 7`)**, OpenFree Store CI publishes a **
 Anyone can verify a downloaded APK matches this fingerprint:
 
 ```bash
-apksigner verify --print-certs OpenFree-Store-v1.4.2.apk
+apksigner verify --print-certs OpenFree-Store-v1.5.0.apk
 ```
+*(The same permanent key signs `v1.4.2`, `v1.5.0`, and all future releases; CI fails loudly instead of falling back to debug signing if secrets are missing.)*
 
 ## Why Earlier Versions Caused `PACKAGE CONFLICT`
 

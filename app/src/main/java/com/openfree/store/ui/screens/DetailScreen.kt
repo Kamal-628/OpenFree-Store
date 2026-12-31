@@ -68,36 +68,45 @@ fun DetailScreen(
     var loadingRelease by remember(app.releaseCacheKey) { mutableStateOf(release == null) }
     var releaseError by remember(app.releaseCacheKey) { mutableStateOf<String?>(null) }
     var selectedAsset by remember(app.releaseCacheKey) { mutableStateOf(release?.recommendedAsset) }
-    var showAllAssets by remember { mutableStateOf(false) }
-    var showNotes by remember { mutableStateOf(false) }
+    var showAllAssets by remember(app.packageName) { mutableStateOf(false) }
+    var showNotes by remember(app.packageName) { mutableStateOf(false) }
     var localDownloadState by remember(app.packageName) { mutableStateOf<DownloadState>(DownloadState.Idle) }
-    val downloadState = externalDownloadState ?: localDownloadState
+    val downloadState = if (localDownloadState is DownloadState.Failed || localDownloadState is DownloadState.NeedsPermission) {
+        localDownloadState
+    } else {
+        externalDownloadState ?: localDownloadState
+    }
     val similarApps = remember(app.packageName, allApps) { CatalogUtils.findSimilarApps(app, allApps, limit = 6) }
+    val fetchGen = remember(app.releaseCacheKey) { java.util.concurrent.atomic.AtomicInteger(0) }
+    val scrollState = remember(app.packageName) { androidx.compose.foundation.ScrollState(0) }
 
     fun loadDetails(forceRefresh: Boolean) {
+        val gen = fetchGen.incrementAndGet()
         loadingRelease = true
         releaseError = null
         thread(name = "openfree-rel-${app.packageName}") {
             try {
                 val info = CatalogRepository.fetchLatestRelease(app, forceRefresh = forceRefresh)
                 mainHandler.post {
+                    if (fetchGen.get() != gen) return@post
                     release = info
                     selectedAsset = info.recommendedAsset
                     loadingRelease = false
                 }
             } catch (e: Exception) {
                 mainHandler.post {
+                    if (fetchGen.get() != gen) return@post
                     releaseError = e.message ?: "Could not load release info."
                     loadingRelease = false
                 }
             }
-            // Fetch GitHub repo health facts when the app's source repo is on GitHub
-            val hasGithubRepo = app.sourceType !in setOf("gitlab", "codeberg", "direct") &&
-                CatalogUtils.validateRepoSlug(app.repo)
-            if (hasGithubRepo) {
+            // Fetch GitHub repo health facts only when the app's source repo is hosted on github.com
+            if (app.isGithubHostedRepo && CatalogUtils.validateRepoSlug(app.repo)) {
                 try {
                     val health = CatalogRepository.fetchRepoHealth(app.repo, forceRefresh = forceRefresh)
-                    mainHandler.post { repoHealth = health }
+                    mainHandler.post {
+                        if (fetchGen.get() == gen) repoHealth = health
+                    }
                 } catch (_: Exception) {
                     // Non-critical secondary metadata; ignore silently if rate-limited
                 }
@@ -113,12 +122,14 @@ fun DetailScreen(
     val hasUpdate = release != null && installedVersion != null && CatalogUtils.isNewer(release!!.tag, installedVersion)
     val isBusy = CatalogUtils.isDownloadActive(downloadState)
     val activeAsset = selectedAsset ?: release?.recommendedAsset
-    val downloadHost = activeAsset?.let { CatalogUtils.extractDownloadHost(it.downloadUrl) } ?: "github.com"
+    val downloadHost = activeAsset?.let { CatalogUtils.extractDownloadHost(it.downloadUrl) }
+        ?: CatalogUtils.extractDownloadHost(app.releasePageFallbackUrl)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
+            .navigationBarsPadding()
     ) {
         // Header Banner
         Box(
@@ -182,7 +193,12 @@ fun DetailScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Default.Verified, "Verified open-source repository", tint = Color(0xFF8FF5E4), modifier = Modifier.size(20.dp))
+                            Icon(
+                                imageVector = if (app.isPureFoss) Icons.Default.Verified else Icons.Default.VerifiedUser,
+                                contentDescription = if (app.isPureFoss) "Verified source via ${app.sourceLabel}" else "Verified source via ${app.sourceLabel}; labeled network anti-features",
+                                tint = if (app.isPureFoss) Color(0xFF8FF5E4) else Color(0xFFFFCC80),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -217,6 +233,12 @@ fun DetailScreen(
                                     containerColor = if (hasUpdate) Color(0xFF00C2A8) else Color.White.copy(alpha = 0.18f),
                                     contentColor = if (hasUpdate) Color(0xFF03231D) else Color.White
                                 )
+                            } else if (app.version.isNotBlank()) {
+                                PillBadge(
+                                    text = "Snapshot: ${app.version}",
+                                    containerColor = Color.White.copy(alpha = 0.18f),
+                                    contentColor = Color.White
+                                )
                             }
                             val displayStars = repoHealth?.stars?.takeIf { it > 0 } ?: app.stars
                             val liveLatestDownloads = release?.assets?.let { CatalogUtils.sumApkDownloadCounts(it) } ?: 0L
@@ -242,12 +264,25 @@ fun DetailScreen(
         }
 
         Column(modifier = Modifier.padding(16.dp)) {
+            // F-Droid Anti-Feature Disclosure (honest labeling, never hidden)
+            if (app.antiFeatures.isNotEmpty()) {
+                val labels = app.antiFeatures.joinToString(" • ") { CatalogUtils.antiFeatureLabel(it) }
+                StatusBanner(
+                    icon = Icons.Default.Info,
+                    title = "Network anti-feature note (${app.antiFeatures.joinToString(", ")})",
+                    subtitle = "$labels. The app's own source code is FOSS, listed openly for transparency.",
+                    tint = colors.warning,
+                    containerColor = colors.warning.copy(alpha = 0.12f)
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             // Archived / Private Repo Safety Warning (only when live GitHub data indicates it)
             if (repoHealth?.isArchived == true || repoHealth?.isPrivate == true) {
                 StatusBanner(
                     icon = Icons.Default.WarningAmber,
                     title = if (repoHealth?.isArchived == true) "Repository is archived" else "Repository is private",
-                    subtitle = "This project may no longer receive security updates. Inspect the GitHub repo before installing.",
+                    subtitle = "This project may no longer receive security updates. Inspect the source repo before installing.",
                     tint = colors.warning,
                     containerColor = colors.warning.copy(alpha = 0.12f)
                 )
@@ -387,7 +422,7 @@ fun DetailScreen(
                             if (st is DownloadState.ReadyToInstall) onCacheChanged()
                         }
                     },
-                    enabled = !isBusy,
+                    enabled = !isBusy && (release == null || release!!.assets.isNotEmpty()),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
@@ -410,7 +445,7 @@ fun DetailScreen(
                         }
                     },
                     interactionSource = dlInteraction,
-                    enabled = !isBusy,
+                    enabled = !isBusy && (release == null || release!!.assets.isNotEmpty()),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (hasUpdate) colors.accentTeal else colors.accent,
@@ -429,6 +464,7 @@ fun DetailScreen(
 
             DownloadStatusSection(
                 state = downloadState,
+                sourceLabel = app.sourceLabel,
                 onCancel = {
                     DownloadInstaller.cancelDownload(context, app.packageName)
                     localDownloadState = DownloadState.Cancelled
@@ -461,7 +497,7 @@ fun DetailScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        val url = release?.pageUrl ?: "https://github.com/${app.repo}/releases"
+                        val url = release?.pageUrl ?: app.releasePageFallbackUrl
                         if (!CatalogRepository.openUrl(context, url)) {
                             Toast.makeText(context, "Could not open browser.", Toast.LENGTH_SHORT).show()
                         }
@@ -471,7 +507,7 @@ fun DetailScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("GitHub")
+                    Text(app.sourceLabel)
                 }
             }
 
@@ -540,7 +576,7 @@ fun DetailScreen(
 
                             if (rel.assets.isEmpty()) {
                                 Text(
-                                    text = "No APK assets attached to this release. Open GitHub releases to inspect.",
+                                    text = "No APK assets attached to this release. Open ${app.sourceLabel} to inspect.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.warning
                                 )
@@ -627,6 +663,11 @@ fun DetailScreen(
                 color = colors.textSecondary
             )
 
+            if (app.screenshots.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                ScreenshotGallery(app = app)
+            }
+
             Spacer(Modifier.height(14.dp))
             // Source Transparency & Safety Card
             SectionTitle(
@@ -643,21 +684,21 @@ fun DetailScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoRow(
                         Icons.Default.VerifiedUser,
-                        "Repository status",
+                        "Verification scope",
                         when {
-                            repoHealth == null -> "Verified in CI (public, active, licensed)"
-                            repoHealth!!.isArchived -> "Archived (read-only)"
-                            repoHealth!!.isPrivate -> "Private"
-                            else -> "Public & active${CatalogUtils.formatRelativeAge(repoHealth!!.pushedAt).takeIf { it.isNotBlank() }?.let { " • pushed $it" }.orEmpty()}"
+                            repoHealth == null -> "Verified at ingest/CI: public repo, SPDX license, official APK & icon. Not independently malware-audited or reproducible-build verified."
+                            repoHealth!!.isArchived -> "Archived (read-only) — may no longer receive security updates."
+                            repoHealth!!.isPrivate -> "Private repository — verify manually before installing."
+                            else -> "Public & active${CatalogUtils.formatRelativeAge(repoHealth!!.pushedAt).takeIf { it.isNotBlank() }?.let { " • pushed $it" }.orEmpty()} • Not independently malware-audited or reproducible-build verified."
                         }
                     )
                     InfoRow(
                         Icons.Default.Security,
                         "License",
                         when (val spdx = repoHealth?.licenseSpdx) {
-                            null -> app.license
-                            "NOASSERTION" -> "${app.license} (custom/multi-license on GitHub)"
-                            else -> "$spdx (confirmed on GitHub)"
+                            null -> if (app.isPureFoss) app.license else "${app.license} (with labeled anti-features)"
+                            "NOASSERTION" -> "${app.license} (custom/multi-license on GitHub)${if (app.isPureFoss) "" else " • labeled anti-features"}"
+                            else -> "$spdx (confirmed on GitHub)${if (app.isPureFoss) "" else " • labeled anti-features"}"
                         }
                     )
                     val exactStars = repoHealth?.stars?.takeIf { it > 0 } ?: app.stars
@@ -669,32 +710,31 @@ fun DetailScreen(
                         app.statsFetchedAt.isNotBlank() -> "snapshot ${CatalogUtils.formatShortDate(app.statsFetchedAt)}"
                         else -> ""
                     }
-                    if (exactStars > 0 || exactDownloads > 0L || repoHealth != null) {
-                        val parts = buildList {
-                            if (exactStars > 0) add("${CatalogUtils.formatExactCount(exactStars.toLong())} GitHub stars")
-                            if (exactDownloads > 0L) {
-                                val scope = if (hasTotalDl) "total across latest 100 releases" else "latest release"
-                                add("${CatalogUtils.formatExactCount(exactDownloads)} APK downloads ($scope)")
-                            }
-                            repoHealth?.let { h ->
-                                if (h.openIssues > 0) add("${CatalogUtils.formatExactCount(h.openIssues.toLong())} open issues")
-                            }
-                            if (statsTimestamp.isNotBlank()) add(statsTimestamp)
+                    val parts = buildList {
+                        if (exactStars > 0) add("${CatalogUtils.formatExactCount(exactStars.toLong())} ${if (app.isGithubHostedRepo) "GitHub " else ""}stars")
+                        else add("Stars: unknown")
+                        if (exactDownloads > 0L) {
+                            val scope = if (hasTotalDl) "total across recent releases" else "latest release"
+                            add("${CatalogUtils.formatExactCount(exactDownloads)} APK downloads ($scope)")
+                        } else {
+                            add("Downloads: unknown on ${app.sourceLabel}")
                         }
-                        if (parts.isNotEmpty()) {
-                            InfoRow(
-                                Icons.Default.Star,
-                                "Community signals",
-                                parts.joinToString(" • ")
-                            )
+                        repoHealth?.let { h ->
+                            if (h.openIssues > 0) add("${CatalogUtils.formatExactCount(h.openIssues.toLong())} open issues")
                         }
+                        if (statsTimestamp.isNotBlank()) add(statsTimestamp)
                     }
+                    InfoRow(
+                        Icons.Default.Star,
+                        "Community signals",
+                        parts.joinToString(" • ")
+                    )
                     InfoRow(
                         icon = Icons.Default.Code,
                         label = "Source repository",
-                        value = "github.com/${app.repo}",
+                        value = app.sourceRepoDisplay,
                         onCopy = {
-                            CatalogRepository.copyToClipboard(context, "Repository URL", "https://github.com/${app.repo}")
+                            CatalogRepository.copyToClipboard(context, "Repository URL", app.sourceRepoWebUrl)
                             Toast.makeText(context, "Repository URL copied", Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -746,6 +786,8 @@ fun DetailScreen(
                                     AppStatsRow(
                                         stars = sim.stars,
                                         downloads = sim.effectiveDownloads,
+                                        starsLabel = sim.precomputedStarsLabel,
+                                        downloadsLabel = sim.precomputedDownloadsLabel,
                                         iconSize = 11.dp,
                                         fontSize = 10.sp
                                     )
@@ -763,6 +805,7 @@ fun DetailScreen(
 @Composable
 private fun DownloadStatusSection(
     state: DownloadState,
+    sourceLabel: String = "source",
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onOpenFallback: (String) -> Unit
@@ -909,7 +952,7 @@ private fun DownloadStatusSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = onRetry) { Text("Retry") }
                         state.fallbackUrl?.let { url ->
-                            TextButton(onClick = { onOpenFallback(url) }) { Text("Open on GitHub") }
+                            TextButton(onClick = { onOpenFallback(url) }) { Text("Open on $sourceLabel") }
                         }
                     }
                 }

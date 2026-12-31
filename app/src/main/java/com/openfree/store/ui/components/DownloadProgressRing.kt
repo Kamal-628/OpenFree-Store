@@ -104,25 +104,33 @@ private fun ActiveDownloadRingFrame(
         label = "downloadSweep"
     )
 
-    val infinite = rememberInfiniteTransition(label = "downloadInfinite")
-    val spinAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "downloadSpin"
-    )
-    val pulseAlpha by infinite.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "downloadPulse"
-    )
+    val needsSpin = animationsEnabled && (isResolving || (isDownloading && rawPercent == null))
+    val needsPulse = animationsEnabled && isResolving
+    val sharedInf = if (needsSpin || needsPulse) rememberInfiniteTransition(label = "downloadRingInf") else null
+    val spinAngle = if (needsSpin && sharedInf != null) {
+        val v by sharedInf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1050, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "downloadSpin"
+        )
+        v
+    } else -90f
+    val pulseAlpha = if (needsPulse && sharedInf != null) {
+        val v by sharedInf.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "downloadPulse"
+        )
+        v
+    } else 0.85f
 
     val a11yDesc = when (state) {
         is DownloadState.Resolving -> "Connecting to download"
@@ -281,12 +289,16 @@ fun CompactDownloadRing(
         animationSpec = if (animationsEnabled) tween(300, easing = FastOutSlowInEasing) else tween(0),
         label = "compactSweep"
     )
-    val spin by rememberInfiniteTransition(label = "compactSpin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-        label = "compactAngle"
-    )
+    val needsSpin = animationsEnabled && !(state is DownloadState.Downloading && pct != null)
+    val spin = if (needsSpin) {
+        val v by rememberInfiniteTransition(label = "compactSpin").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "compactAngle"
+        )
+        v
+    } else -90f
 
     Canvas(modifier = Modifier.size(size)) {
         val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)

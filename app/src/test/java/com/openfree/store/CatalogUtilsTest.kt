@@ -228,15 +228,49 @@ class CatalogUtilsTest {
             val pkg = obj.getString("packageName")
             val repo = obj.getString("repo")
             val color = obj.getString("color")
+            val repoUrl = obj.optString("repoUrl", "")
+            val srcType = obj.optString("sourceType", "github").ifBlank { "github" }
+            val desc = obj.optString("description", "")
+            val srcUrl = obj.optString("sourceUrl", "")
             assertTrue("Name blank at index $i", name.isNotBlank())
             assertTrue("Duplicate packageName: $pkg", seenPkgs.add(pkg.lowercase()))
             assertTrue("Duplicate repo: $repo", seenRepos.add(repo.lowercase()))
-            assertTrue("Invalid repo slug for $name: $repo", CatalogUtils.validateRepoSlug(repo))
+            if (srcType == "github") {
+                assertTrue("Invalid GitHub repo slug for $name: $repo", CatalogUtils.validateRepoSlug(repo))
+            } else {
+                assertTrue("Invalid source repo slug for $name: $repo", CatalogUtils.validateSourceRepoSlug(repo))
+            }
+            if (repoUrl.isNotEmpty()) {
+                assertTrue("Non-HTTPS repoUrl for $name: $repoUrl", repoUrl.startsWith("https://"))
+            }
             assertTrue("Invalid hex color for $name: $color", Regex("^#[0-9A-Fa-f]{6}$").matches(color))
             val iconUrl = obj.optString("iconUrl", "")
             val avatarUrl = obj.optString("avatarUrl", "")
             assertTrue("Missing or non-HTTPS iconUrl for $name: $iconUrl", iconUrl.startsWith("https://"))
             assertTrue("Missing or non-HTTPS avatarUrl for $name: $avatarUrl", avatarUrl.startsWith("https://"))
+            val afArr = obj.optJSONArray("antiFeatures")
+            if (afArr != null) {
+                for (j in 0 until afArr.length()) {
+                    val af = afArr.getString(j)
+                    assertFalse("Disallowed anti-feature $af on $name", af in CatalogUtils.EXCLUDED_ANTI_FEATURES)
+                    assertTrue("Unknown anti-feature label $af on $name", af in CatalogUtils.ALLOWED_LABELED_ANTI_FEATURES)
+                }
+            }
+            val ssArr = obj.optJSONArray("screenshots")
+            if (ssArr != null) {
+                assertTrue("Too many screenshots for $name: ${ssArr.length()}", ssArr.length() <= CatalogUtils.MAX_SCREENSHOTS_PER_APP)
+                val seenSs = mutableSetOf<String>()
+                for (j in 0 until ssArr.length()) {
+                    val s = ssArr.getString(j)
+                    assertTrue("Non-HTTPS screenshot for $name: $s", s.startsWith("https://"))
+                    assertTrue("Duplicate screenshot for $name: $s", seenSs.add(s))
+                }
+            }
+            assertEquals(
+                "Hard-excluded app found in catalog: $name ($pkg)",
+                null,
+                CatalogUtils.checkHardExclusion(pkg, name, repo, srcUrl, desc)
+            )
         }
         // Every curated collection package must exist in catalog.json
         CatalogUtils.curatedCollections.forEach { col ->
@@ -665,5 +699,148 @@ class CatalogUtilsTest {
         assertFalse(CatalogUtils.isDebugSigningDn(""))
         assertEquals(64, CatalogUtils.PINNED_RELEASE_CERT_SHA256.length)
         assertTrue(CatalogUtils.PINNED_RELEASE_CERT_SHA256.all { it in '0'..'9' || it in 'a'..'f' })
+    }
+
+    @Test
+    fun hardExclusions_blockMorpheRevancedAndModdedClients() {
+        assertTrue(CatalogUtils.checkHardExclusion("app.morphe.manager", "Morphe Manager", "morpheapp/morphe-manager") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.example.x", "My Morphe App", "org/app") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("app.revanced.manager", "ReVanced Manager", "ReVanced/revanced-manager") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.mgoogle.android.gms", "Vanced microG", "TeamVanced/VancedMicroG") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("bluepie.ad_silence", "Ad-silence", "aghontpi/ad-silence") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.nikhil.yt", "Velune", "foo/bar") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.foo.app", "Free Music", "foo/bar", description = "Patched Spotify client") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.foo.key", "Tool", "foo/bar", description = "WiFi keygen generator") != null)
+        assertEquals(null, CatalogUtils.checkHardExclusion("org.schabi.newpipe", "NewPipe", "TeamNewPipe/NewPipe", description = "Lightweight streaming frontend"))
+        assertEquals(null, CatalogUtils.checkHardExclusion("org.fossify.gallery", "Fossify Gallery", "FossifyOrg/Gallery", description = "Ad-free photo gallery"))
+    }
+
+    @Test
+    fun multiSourceUrlsAndAntiFeatures_resolveHonestly() {
+        val cb = StoreApp(
+            name = "CoMaps", packageName = "app.comaps", repo = "comaps/comaps",
+            category = "Travel", description = "Maps", license = "GPL-3.0",
+            featured = false, color = "#2E7D32", sourceType = "codeberg", sourceUrl = "comaps/comaps"
+        )
+        assertEquals("https://codeberg.org/comaps/comaps", cb.sourceRepoWebUrl)
+        assertEquals("codeberg.org/comaps/comaps", cb.sourceRepoDisplay)
+        assertEquals("https://codeberg.org/comaps/comaps/releases", cb.releasePageFallbackUrl)
+        assertFalse(cb.isGithubHostedRepo)
+        assertTrue(cb.isPureFoss)
+
+        val fdGitlab = StoreApp(
+            name = "SubApp", packageName = "org.sub.app", repo = "group/sub/app",
+            category = "Tools", description = "d", license = "GPL-3.0",
+            featured = false, color = "#00897B", sourceType = "fdroid", sourceUrl = "org.sub.app",
+            repoUrl = "https://gitlab.com/group/sub/app", antiFeatures = listOf("NonFreeNet")
+        )
+        assertTrue(CatalogUtils.validateSourceRepoSlug("group/sub/app"))
+        assertTrue(CatalogUtils.validateSourceRepoSlug("~user/app"))
+        assertEquals("https://gitlab.com/group/sub/app", fdGitlab.sourceRepoWebUrl)
+        assertEquals("https://f-droid.org/packages/org.sub.app/", fdGitlab.releasePageFallbackUrl)
+        assertFalse(fdGitlab.isPureFoss)
+        assertTrue(CatalogUtils.antiFeatureLabel("NonFreeNet").contains("non-free", ignoreCase = true))
+        assertTrue(CatalogUtils.antiFeatureLabel("TetheredNet").contains("server", ignoreCase = true))
+        assertEquals("Stars: unknown", CatalogUtils.formatStatOrUnknown(0L, "Stars"))
+        assertEquals("1,250 Stars", CatalogUtils.formatStatOrUnknown(1250L, "Stars"))
+    }
+
+    @Test
+    fun precomputedSearchAndLargePagination_workFastAndAccurately() {
+        val sampleApps = (1..5500).map { i ->
+            val src = if (i % 2 == 0) "F-Droid" else "GitHub"
+            val name = if (i == 4200) "WireGuard Tunnel" else "App $i"
+            val cat = if (i == 4200) "Security" else "Tools"
+            val lic = if (i % 3 == 0) "MIT" else "GPL-3.0"
+            StoreApp(
+                name = name,
+                packageName = "org.example.app$i",
+                repo = "org/app$i",
+                category = cat,
+                description = "Sample FOSS app $i",
+                license = lic,
+                featured = i == 1,
+                color = "#00897B",
+                sourceType = if (i % 2 == 0) "fdroid" else "github",
+                precomputedSearchIndex = CatalogUtils.buildSearchIndex(
+                    name, cat, lic, "Sample FOSS app $i", "org/app$i", "org.example.app$i", src
+                )
+            )
+        }
+        val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
+        assertEquals(1, hits.size)
+        assertEquals("org.example.app4200", hits.first().packageName)
+        assertEquals(60, CatalogUtils.paginateWindow(sampleApps, CatalogUtils.CATALOG_PAGE_SIZE).size)
+        assertEquals(5500, CatalogUtils.paginateWindow(sampleApps, 6000).size)
+    }
+
+    @Test
+    fun findSimilarApps_ranksFeaturedThenStarsThenName() {
+        val target = StoreApp("T", "p.t", "o/t", "Security", "d", "GPL-3.0", true, "#000000")
+        val lowStar = StoreApp("Alpha", "p.a", "o/a", "Security", "d", "GPL-3.0", false, "#000000", stars = 10)
+        val highStar = StoreApp("Zeta", "p.z", "o/z", "Security", "d", "GPL-3.0", false, "#000000", stars = 5000)
+        val featuredLow = StoreApp("Beta", "p.b", "o/b", "Security", "d", "MIT", true, "#000000", stars = 50)
+        val result = CatalogUtils.findSimilarApps(target, listOf(target, lowStar, highStar, featuredLow), limit = 3)
+        assertEquals(listOf("p.b", "p.z", "p.a"), result.map { it.packageName })
+    }
+
+    @Test
+    fun collisionProofFilenames_andContentRange_andSlugTraversal() {
+        val f1 = CatalogUtils.buildUniqueApkFileName("org.one.app", "v1.0", "app-release.apk", "One")
+        val f2 = CatalogUtils.buildUniqueApkFileName("org.two.app", "v1.0", "app-release.apk", "Two")
+        assertTrue(f1 != f2)
+        assertTrue(f1.endsWith(".apk"))
+        assertTrue(f2.endsWith(".apk"))
+        assertFalse(f1.contains(".."))
+
+        assertTrue(CatalogUtils.isValidContentRange("bytes 1024-2047/4096", 1024L))
+        assertFalse(CatalogUtils.isValidContentRange("bytes 0-2047/4096", 1024L))
+        assertFalse(CatalogUtils.isValidContentRange(null, 1024L))
+        assertTrue(CatalogUtils.isValidContentRange(null, 0L))
+
+        assertFalse(CatalogUtils.validateSourceRepoSlug("org/../etc/passwd"))
+        assertFalse(CatalogUtils.validateSourceRepoSlug("org//repo"))
+        assertFalse(CatalogUtils.validateSourceRepoSlug("org/repo/"))
+        assertTrue(CatalogUtils.validateSourceRepoSlug("org/sub/repo"))
+        assertTrue(CatalogUtils.validateSourceRepoSlug("~alice/app"))
+    }
+
+    @Test
+    fun screenshotSanitization_dedupesCapsAndAttributesHonestly() {
+        val raw = listOf(
+            "http://insecure.example.com/1.png",
+            "https://f-droid.org/repo/org.app/en-US/1.png",
+            "https://f-droid.org/repo/org.app/en-US/1.png",
+            "https://f-droid.org/repo/org.app/en-US/1.PNG",
+            "https://f-droid.org/repo/org.app/en-US/#hash.png",
+            "https://f-droid.org/repo/org.app/en-US/bad space.png",
+            "https://f-droid.org/repo/org.app/en-US/2.png",
+            "https://f-droid.org/repo/org.app/en-US/3.png",
+            "https://f-droid.org/repo/org.app/en-US/4.png",
+            "https://f-droid.org/repo/org.app/en-US/5.png",
+            "https://f-droid.org/repo/org.app/en-US/6.png",
+            "https://f-droid.org/repo/org.app/en-US/7.png"
+        )
+        val cleaned = CatalogUtils.sanitizeScreenshotUrls(raw)
+        assertEquals(6, cleaned.size)
+        assertEquals("https://f-droid.org/repo/org.app/en-US/1.png", cleaned.first())
+        assertEquals("https://f-droid.org/repo/org.app/en-US/6.png", cleaned.last())
+
+        assertEquals("F-Droid", CatalogUtils.screenshotSourceLabel("https://f-droid.org/repo/a.png"))
+        assertEquals("IzzyOnDroid", CatalogUtils.screenshotSourceLabel("https://apt.izzysoft.de/fdroid/repo/a.jpg"))
+        assertEquals("GitHub", CatalogUtils.screenshotSourceLabel("https://raw.githubusercontent.com/o/r/main/s.png"))
+        assertEquals("Codeberg", CatalogUtils.screenshotSourceLabel("https://codeberg.org/o/r/raw/main/s.png"))
+        assertEquals("GitLab", CatalogUtils.screenshotSourceLabel("https://gitlab.com/o/r/-/raw/main/s.png"))
+        assertEquals("Official source", CatalogUtils.screenshotSourceLabel("not a valid url"))
+
+        // Post-audit v1.5.0 exclusions
+        assertTrue(CatalogUtils.checkHardExclusion("com.noaisu.loliSnatcher", "LoliSnatcher", "NO-ob/LoliSnatcher_Droid") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("moe.rukamori.archivetune", "ArchiveTune", "rukamori/ArchiveTune") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.abhinavxt.debforge", "DebForge", "AbhinavXT/debforge") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("io.github.jqssun.gpssetter", "GPS Setter", "jqssun/gps-setter") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.test.x", "Tool", "org/x", description = "An Xposed module for tweaks") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.test.y", "Reader", "org/y", description = "Browse booru and doujinshi") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.test.z", "DL", "org/z", description = "Download from Anna's Archive") != null)
+        assertTrue(CatalogUtils.checkHardExclusion("com.test.m", "Music", "org/m", description = "Unofficial YouTube Music client") != null)
     }
 }

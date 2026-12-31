@@ -115,7 +115,7 @@ fun HomeScreen(
         CatalogUtils.sortApps(base, sort)
     }
 
-    // Windowed pagination keeps LazyColumn light on 1,295-app catalog while keeping true counts/search/sort
+    // Windowed pagination keeps LazyColumn light across the full catalog while keeping true counts/search/sort
     var visibleCount by remember(effectiveCategory, activeCollection, sort) {
         mutableIntStateOf(CatalogUtils.CATALOG_PAGE_SIZE)
     }
@@ -135,6 +135,12 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val isScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
+
+    LaunchedEffect(effectiveCategory, activeCollection, sort) {
+        if (listState.firstVisibleItemIndex > 12) {
+            listState.scrollToItem(0)
+        }
+    }
 
     LaunchedEffect(listState, filtered.size, visibleCount) {
         if (visibleCount >= filtered.size) return@LaunchedEffect
@@ -206,7 +212,7 @@ fun HomeScreen(
                 StatusBanner(
                     icon = Icons.Default.SystemUpdate,
                     title = "$updatesCount ${if (updatesCount == 1) "update" else "updates"} available",
-                    subtitle = "New GitHub releases are ready for your installed apps.",
+                    subtitle = "New official releases are ready for your installed apps.",
                     tint = colors.accentTeal,
                     containerColor = colors.trustBg,
                     actionLabel = "View",
@@ -216,9 +222,9 @@ fun HomeScreen(
             }
         }
 
-        // Hero Banner — pauses aurora drift animation while scrolling to avoid per-frame layout work
+        // Hero Banner — pauses aurora drift animation while scrolling or on reduced-motion/low-RAM devices
         item(key = "home_hero", contentType = "hero") {
-            val animationsOn = rememberAnimationsEnabled()
+            val animationsOn = rememberDecorativeMotionEnabled()
             val runAurora = animationsOn && !isScrolling
             val heroShift = if (runAurora) {
                 val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "heroAurora")
@@ -313,13 +319,13 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Trusted Android apps, direct from GitHub",
+                        text = "Verified open-source Android apps",
                         color = colors.heroText,
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Free, open-source, no tracking. Recommended APK builds are highlighted for your device automatically.",
+                        text = "Direct from GitHub, F-Droid, IzzyOnDroid, Codeberg & GitLab. No ads, no tracking, recommended APK auto-pick.",
                         color = colors.heroSubtext,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -644,6 +650,7 @@ fun HomeScreen(
                         leadingIcon = when (c) {
                             "Saved" -> ({ Icon(Icons.Default.Favorite, null, Modifier.size(16.dp)) })
                             "Installed" -> ({ Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)) })
+                            "Downloaded" -> ({ Icon(Icons.Default.Download, null, Modifier.size(16.dp)) })
                             "All" -> ({ Icon(Icons.Default.Apps, null, Modifier.size(16.dp)) })
                             else -> ({ Icon(categoryIcon(c), null, Modifier.size(16.dp)) })
                         },
@@ -737,7 +744,12 @@ fun HomeScreen(
                 EmptyState(
                     icon = if (effectiveCategory == "Saved") Icons.Outlined.FavoriteBorder else Icons.Default.Apps,
                     title = "No apps here yet",
-                    subtitle = "Tap the heart icon on any app to save it for later.",
+                    subtitle = when (effectiveCategory) {
+                        "Saved" -> "Tap the heart icon on any app to save it for later."
+                        "Installed" -> "Install an open-source app from the catalog to track it here."
+                        "Downloaded" -> "Downloaded APKs ready to install will appear here."
+                        else -> "No apps match the current filter."
+                    },
                     actionLabel = "Show all apps",
                     onAction = { activeCollection = null; onCategory("All") }
                 )

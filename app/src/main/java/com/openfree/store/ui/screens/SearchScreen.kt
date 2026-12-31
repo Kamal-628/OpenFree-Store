@@ -24,7 +24,7 @@ import com.openfree.store.ui.components.EmptyState
 import com.openfree.store.ui.components.SectionTitle
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 
-private val suggestedQueries = listOf("VPN", "YouTube", "Password", "Maps", "Notes", "Email", "Files")
+private val suggestedQueries = listOf("VPN", "Podcast", "Password", "Maps", "Notes", "Email", "Files")
 
 @Composable
 fun SearchScreen(
@@ -47,34 +47,47 @@ fun SearchScreen(
 ) {
     val colors = LocalOpenFreeColors.current
     var filterMode by remember { mutableStateOf("All") } // All, Downloaded, Installed, Saved
+    var sourceFilter by remember { mutableStateOf("All") }
+    var pureFossOnly by remember { mutableStateOf(false) }
     var licenseFilter by remember { mutableStateOf("All") }
     var sort by remember { mutableStateOf(AppSort.Featured) }
 
-    val licenses = remember(apps) { listOf("All") + apps.map { it.license }.distinct().sorted() }
+    // Debounce typing over 5k+ apps while keeping instant clear
+    var debouncedQuery by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            kotlinx.coroutines.delay(120L)
+            debouncedQuery = query
+        }
+    }
 
-    val results = remember(apps, query, filterMode, licenseFilter, sort, installedMap, cachedApksMap, favorites) {
-        val q = query.trim()
+    val licenses = remember(apps) { listOf("All") + apps.map { it.license }.distinct().sorted() }
+    val sourceChannels = remember(apps) {
+        val present = apps.map { it.sourceLabel }.distinct().sorted()
+        listOf("All") + present
+    }
+
+    val results = remember(apps, debouncedQuery, filterMode, sourceFilter, pureFossOnly, licenseFilter, sort, installedMap, cachedApksMap, favorites) {
+        val q = debouncedQuery.trim()
         val matched = apps.filter { app ->
-            val matchesQuery = q.isEmpty() ||
-                app.name.contains(q, ignoreCase = true) ||
-                app.category.contains(q, ignoreCase = true) ||
-                app.description.contains(q, ignoreCase = true) ||
-                app.repo.contains(q, ignoreCase = true) ||
-                app.packageName.contains(q, ignoreCase = true) ||
-                app.license.contains(q, ignoreCase = true)
+            val matchesQuery = q.isEmpty() || com.openfree.store.data.CatalogUtils.matchesSearch(app, q)
             val matchesFilter = when (filterMode) {
                 "Downloaded" -> app.packageName in cachedApksMap
                 "Installed" -> app.packageName in installedMap
                 "Saved" -> app.packageName in favorites
                 else -> true
             }
+            val matchesSource = sourceFilter == "All" || app.sourceLabel == sourceFilter
+            val matchesPureFoss = !pureFossOnly || app.isPureFoss
             val matchesLicense = licenseFilter == "All" || app.license == licenseFilter
-            matchesQuery && matchesFilter && matchesLicense
+            matchesQuery && matchesFilter && matchesSource && matchesPureFoss && matchesLicense
         }
         com.openfree.store.data.CatalogUtils.sortApps(matched, sort)
     }
 
-    var visibleCount by remember(query, filterMode, licenseFilter, sort) {
+    var visibleCount by remember(debouncedQuery, filterMode, sourceFilter, pureFossOnly, licenseFilter, sort) {
         mutableIntStateOf(com.openfree.store.data.CatalogUtils.CATALOG_PAGE_SIZE)
     }
     val pagedResults = remember(results, visibleCount) {
@@ -103,7 +116,7 @@ fun SearchScreen(
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
     ) {
         item(key = "search_header", contentType = "header") {
-            SectionTitle(text = "Search", subtitle = "Search by name, category, license, package, or GitHub repo")
+            SectionTitle(text = "Search", subtitle = "Search ${apps.size} apps by name, category, license, package, source, or repo")
         }
 
         item {
@@ -192,16 +205,14 @@ fun SearchScreen(
             }
         }
 
-        item {
+        item(key = "search_chips", contentType = "chips") {
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+            androidx.compose.foundation.lazy.LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("All", "Downloaded", "Installed", "Saved").forEach { mode ->
+                items(listOf("All", "Downloaded", "Installed", "Saved"), key = { "mode_$it" }) { mode ->
                     FilterChip(
                         selected = filterMode == mode,
                         onClick = { filterMode = mode },
@@ -209,8 +220,33 @@ fun SearchScreen(
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
-                VerticalDivider(modifier = Modifier.height(22.dp), color = colors.cardBorder)
-                licenses.forEach { lic ->
+                item(key = "div_foss") {
+                    VerticalDivider(modifier = Modifier.height(22.dp), color = colors.cardBorder)
+                }
+                item(key = "chip_pure_foss") {
+                    FilterChip(
+                        selected = pureFossOnly,
+                        onClick = { pureFossOnly = !pureFossOnly },
+                        label = { Text("Pure FOSS") },
+                        leadingIcon = { Icon(Icons.Default.Verified, null, modifier = Modifier.size(15.dp)) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+                item(key = "div_src") {
+                    VerticalDivider(modifier = Modifier.height(22.dp), color = colors.cardBorder)
+                }
+                items(sourceChannels, key = { "src_$it" }) { src ->
+                    FilterChip(
+                        selected = sourceFilter == src,
+                        onClick = { sourceFilter = src },
+                        label = { Text(if (src == "All") "All sources" else src) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+                item(key = "div_lic") {
+                    VerticalDivider(modifier = Modifier.height(22.dp), color = colors.cardBorder)
+                }
+                items(licenses, key = { "lic_$it" }) { lic ->
                     FilterChip(
                         selected = licenseFilter == lic,
                         onClick = { licenseFilter = lic },
@@ -221,7 +257,7 @@ fun SearchScreen(
             }
         }
 
-        item {
+        item(key = "search_meta", contentType = "meta") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,7 +291,7 @@ fun SearchScreen(
         }
 
         if (results.isEmpty()) {
-            item {
+            item(key = "search_empty", contentType = "empty") {
                 EmptyState(
                     icon = Icons.Default.SearchOff,
                     title = "No matching apps",
@@ -264,7 +300,10 @@ fun SearchScreen(
                     onAction = {
                         onQueryChange("")
                         filterMode = "All"
+                        sourceFilter = "All"
+                        pureFossOnly = false
                         licenseFilter = "All"
+                        sort = AppSort.Featured
                     }
                 )
             }

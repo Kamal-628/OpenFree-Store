@@ -49,8 +49,19 @@ fun SettingsSheet(
 ) {
     val context = LocalContext.current
     val colors = LocalOpenFreeColors.current
-    var apkCacheBytes by remember { mutableLongStateOf(DownloadInstaller.downloadedApksSizeBytes(context)) }
-    var iconCacheBytes by remember { mutableLongStateOf(AppIconLoader.diskCacheSizeBytes(context)) }
+    val appContext = remember(context) { context.applicationContext }
+    var apkCacheBytes by remember { mutableLongStateOf(0L) }
+    var iconCacheBytes by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val a = DownloadInstaller.downloadedApksSizeBytes(appContext)
+            val i = AppIconLoader.diskCacheSizeBytes(appContext) +
+                com.openfree.store.data.ScreenshotLoader.diskCacheSizeBytes(appContext)
+            apkCacheBytes = a
+            iconCacheBytes = i
+        }
+    }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
 
@@ -144,7 +155,7 @@ fun SettingsSheet(
                         if (checkingSelfUpdate) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("Checking GitHub...")
+                            Text("Checking OpenFree Store...")
                         } else {
                             Icon(Icons.Default.SystemUpdate, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -236,14 +247,19 @@ fun SettingsSheet(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val removed = DownloadInstaller.clearDownloadedApks(context)
-                        apkCacheBytes = DownloadInstaller.downloadedApksSizeBytes(context)
-                        onApksCleared()
-                        Toast.makeText(
-                            context,
-                            if (removed > 0) "Removed $removed cached APK(s)" else "No cached APKs to remove",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        kotlin.concurrent.thread(name = "openfree-clear-apks") {
+                            val removed = DownloadInstaller.clearDownloadedApks(appContext)
+                            val newBytes = DownloadInstaller.downloadedApksSizeBytes(appContext)
+                            mainHandler.post {
+                                apkCacheBytes = newBytes
+                                onApksCleared()
+                                Toast.makeText(
+                                    context,
+                                    if (removed > 0) "Removed $removed cached APK(s)" else "No cached APKs to remove",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
@@ -269,14 +285,21 @@ fun SettingsSheet(
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
-                    val removed = AppIconLoader.clearDiskCache(context)
-                    iconCacheBytes = AppIconLoader.diskCacheSizeBytes(context)
-                    onIconsCleared()
-                    Toast.makeText(
-                        context,
-                        if (removed > 0) "Cleared $removed cached icon(s)" else "Icon cache already empty",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    kotlin.concurrent.thread(name = "openfree-clear-icons") {
+                        val removed = AppIconLoader.clearDiskCache(appContext) +
+                            com.openfree.store.data.ScreenshotLoader.clearDiskCache(appContext)
+                        val newBytes = AppIconLoader.diskCacheSizeBytes(appContext) +
+                            com.openfree.store.data.ScreenshotLoader.diskCacheSizeBytes(appContext)
+                        mainHandler.post {
+                            iconCacheBytes = newBytes
+                            onIconsCleared()
+                            Toast.makeText(
+                                context,
+                                if (removed > 0) "Cleared $removed cached image(s)" else "Image cache already empty",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -284,7 +307,7 @@ fun SettingsSheet(
                 Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 val iconSize = CatalogUtils.formatBytes(iconCacheBytes).replace("Unknown size", "0 B")
-                Text("Clear icon cache ($iconSize)")
+                Text("Clear icon & screenshot cache ($iconSize)")
             }
             if (historyCount > 0) {
                 Spacer(Modifier.height(8.dp))

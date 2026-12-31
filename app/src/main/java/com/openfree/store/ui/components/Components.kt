@@ -213,16 +213,21 @@ fun AppRow(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DownloadProgressRingFrame(
-                state = downloadState,
-                ringSize = 62.dp,
-                strokeWidth = 3.dp
+            Box(
+                modifier = Modifier.size(62.dp),
+                contentAlignment = Alignment.Center
             ) {
-                AppIcon(
-                    app = app,
-                    size = if (isDownloading || downloadState is DownloadState.ReadyToInstall || downloadState is DownloadState.Failed) 50.dp else 54.dp,
-                    refreshKey = refreshKey
-                )
+                DownloadProgressRingFrame(
+                    state = downloadState,
+                    ringSize = 62.dp,
+                    strokeWidth = 3.dp
+                ) {
+                    AppIcon(
+                        app = app,
+                        size = if (isDownloading || downloadState is DownloadState.ReadyToInstall || downloadState is DownloadState.Failed) 50.dp else 54.dp,
+                        refreshKey = refreshKey
+                    )
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -237,9 +242,13 @@ fun AppRow(
                     )
                     Spacer(Modifier.width(5.dp))
                     Icon(
-                        imageVector = Icons.Default.Verified,
-                        contentDescription = "Verified open-source repository",
-                        tint = colors.accentTeal,
+                        imageVector = if (app.isPureFoss) Icons.Default.Verified else Icons.Default.VerifiedUser,
+                        contentDescription = if (app.isPureFoss) {
+                            "Verified source via ${app.sourceLabel} (${app.license})"
+                        } else {
+                            "Verified source via ${app.sourceLabel} (${app.license}); has labeled network anti-features"
+                        },
+                        tint = if (app.isPureFoss) colors.accentTeal else colors.warning,
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -255,7 +264,11 @@ fun AppRow(
                             .background(catTint)
                     )
                     Text(
-                        text = app.metaLine,
+                        text = if (app.isPureFoss) {
+                            "${app.metaLine} • ${app.sourceLabel}"
+                        } else {
+                            "${app.metaLine} • ${app.sourceLabel} • Network note"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -268,7 +281,8 @@ fun AppRow(
                         stars = app.stars,
                         downloads = app.effectiveDownloads,
                         starsLabel = app.precomputedStarsLabel,
-                        downloadsLabel = app.precomputedDownloadsLabel
+                        downloadsLabel = app.precomputedDownloadsLabel,
+                        sourceLabel = app.sourceLabel
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -380,7 +394,10 @@ fun AppRow(
                             text = if (pct != null) "$pct%" else "×",
                             style = MaterialTheme.typography.labelLarge,
                             fontSize = 12.sp,
-                            color = colors.accentTeal
+                            color = colors.accentTeal,
+                            modifier = Modifier.semantics {
+                                contentDescription = if (pct != null) "Cancel download, $pct percent" else "Cancel download"
+                            }
                         )
                     }
                 } else {
@@ -416,7 +433,7 @@ fun AppRow(
                         border = if (mode == InstallActionMode.OpenInstalled) BorderStroke(1.dp, colors.cardBorder) else null,
                         modifier = Modifier.heightIn(min = 36.dp)
                     ) {
-                        Text(actionText, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp)
+                        Text(actionText, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
@@ -442,12 +459,13 @@ fun PillBadge(
             color = contentColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-/** Compact inline GitHub stars & APK downloads indicator using crisp vector icons. Omits zero/unavailable values honestly. */
+/** Compact inline stars & APK downloads indicator using crisp vector icons. Omits zero/unavailable values honestly. */
 @Composable
 fun AppStatsRow(
     stars: Int,
@@ -459,7 +477,8 @@ fun AppStatsRow(
     starTint: Color = LocalOpenFreeColors.current.star,
     downloadTint: Color = LocalOpenFreeColors.current.accentTeal,
     starsLabel: String = "",
-    downloadsLabel: String = ""
+    downloadsLabel: String = "",
+    sourceLabel: String = "repository"
 ) {
     if (stars <= 0 && downloads <= 0L) return
     Row(
@@ -471,7 +490,7 @@ fun AppStatsRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Star,
-                    contentDescription = "GitHub stars",
+                    contentDescription = "$sourceLabel stars",
                     tint = starTint,
                     modifier = Modifier.size(iconSize)
                 )
@@ -547,7 +566,7 @@ fun TrustBadge(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Public, non-archived GitHub repos — APKs install straight from the developer's release.",
+                        text = "Public repos & official signed channels (GitHub, F-Droid, IzzyOnDroid, Codeberg, GitLab) — no middleman.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.trustSubtitle
                     )
@@ -564,10 +583,10 @@ fun TrustBadge(
                 Column(modifier = Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     HorizontalDivider(color = colors.trustBorder)
                     Spacer(Modifier.height(2.dp))
-                    TrustBullet("CI runs scripts/verify_sources.py to verify every repo is public, active, and licensed.")
-                    TrustBullet("APKs are downloaded straight from GitHub releases — never repackaged or modified.")
-                    TrustBullet("Android enforces signing-key matching on updates; source & license are shown on every page.")
-                    TrustBullet("Note: OpenFree Store does not run a cloud antivirus scan — inspect any source repo anytime.")
+                    TrustBullet("Verified at ingest/CI: public source repo, SPDX FOSS license, official APK asset, and live icon.")
+                    TrustBullet("APKs download directly from official channels (GitHub, F-Droid, IzzyOnDroid, Codeberg, GitLab) — never repackaged.")
+                    TrustBullet("F-Droid network anti-features (NonFreeNet / TetheredNet) are explicitly labeled; Tracking/Ads/NonFreeDep apps are excluded.")
+                    TrustBullet("Not done here: OpenFree Store does not independently malware-audit APKs or verify reproducible builds. Android enforces signing-key matching on updates.")
                 }
             }
         }

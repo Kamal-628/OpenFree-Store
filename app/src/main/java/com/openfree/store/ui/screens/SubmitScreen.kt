@@ -65,14 +65,16 @@ fun SubmitScreen() {
     }
 
     fun runVerification() {
+        val targetRepo = repoTrimmed
         if (!isRepoValid || verifying) return
         verifying = true
         verifyError = null
         verifyResult = null
         thread(name = "openfree-submit-verify") {
             try {
-                val res = CatalogRepository.verifySubmissionRepo(repoTrimmed)
+                val res = CatalogRepository.verifySubmissionRepo(targetRepo)
                 mainHandler.post {
+                    if (repoTrimmed != targetRepo) return@post
                     verifyResult = res
                     verifying = false
                     // Auto-fill fields from verified GitHub metadata where blank
@@ -90,6 +92,7 @@ fun SubmitScreen() {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
+                    if (repoTrimmed != targetRepo) return@post
                     verifyError = e.message ?: "Failed to verify repository on GitHub."
                     verifying = false
                 }
@@ -136,7 +139,7 @@ fun SubmitScreen() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Submit any open-source Android app with APKs on GitHub releases. Run a live GitHub check right here, then open a pre-filled issue or copy a catalog.json entry.",
+            text = "Submit any legal open-source Android app (GitHub pre-flight check below; F-Droid, IzzyOnDroid, Codeberg & GitLab links can also be submitted via issue).",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.textMuted
         )
@@ -157,6 +160,7 @@ fun SubmitScreen() {
                 RequirementRow("Public, non-archived GitHub repository")
                 RequirementRow("Open-source license detected in the repo")
                 RequirementRow("At least one .apk attached to the latest GitHub release")
+                RequirementRow("No modded/patched clones, piracy, NSFW, Xposed, tracking, or ads")
             }
         }
 
@@ -234,7 +238,7 @@ fun SubmitScreen() {
                             color = if (res.passedAll) colors.trustTitle else colors.warning
                         )
                         Text(
-                            text = "★ ${CatalogUtils.formatCount(res.repoHealth.stars)}",
+                            text = if (res.repoHealth.stars > 0) "★ ${CatalogUtils.formatCount(res.repoHealth.stars)}" else "Stars: unknown",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textSecondary
                         )

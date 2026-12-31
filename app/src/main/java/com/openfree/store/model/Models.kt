@@ -20,10 +20,15 @@ data class StoreApp(
     val sourceUrl: String = "",
     val totalDownloads: Long = 0L,
     val statsFetchedAt: String = "",
+    val repoUrl: String = "",
+    val version: String = "",
+    val antiFeatures: List<String> = emptyList(),
+    val screenshots: List<String> = emptyList(),
     val precomputedMetaLine: String = "",
     val precomputedStarsLabel: String = "",
     val precomputedDownloadsLabel: String = "",
-    val precomputedMonogram: String = ""
+    val precomputedMonogram: String = "",
+    val precomputedSearchIndex: String = ""
 ) {
     val effectiveDownloads: Long
         get() = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
@@ -32,10 +37,16 @@ data class StoreApp(
         get() = precomputedMetaLine.ifEmpty { "$category • $license" }
 
     val monogram: String
-        get() = precomputedMonogram.ifEmpty { name.take(1).uppercase() }
+        get() = precomputedMonogram.ifEmpty { name.take(1).uppercase(java.util.Locale.ROOT) }
+
+    val isPureFoss: Boolean
+        get() = antiFeatures.isEmpty()
+
+    val screenshotsSourceLabel: String
+        get() = screenshots.firstOrNull()?.let { com.openfree.store.data.CatalogUtils.screenshotSourceLabel(it) } ?: sourceLabel
 
     val sourceLabel: String
-        get() = when (sourceType.lowercase()) {
+        get() = when (sourceType.lowercase(java.util.Locale.ROOT)) {
             "fdroid" -> "F-Droid"
             "izzyondroid" -> "IzzyOnDroid"
             "gitlab" -> "GitLab"
@@ -44,8 +55,44 @@ data class StoreApp(
             else -> "GitHub"
         }
 
+    val sourceRepoWebUrl: String
+        get() = when {
+            repoUrl.startsWith("https://", ignoreCase = true) -> repoUrl
+            sourceType.equals("codeberg", ignoreCase = true) -> {
+                val slug = sourceUrl.ifBlank { repo }.removePrefix("https://codeberg.org/").removePrefix("http://codeberg.org/").trim('/')
+                "https://codeberg.org/$slug"
+            }
+            sourceType.equals("gitlab", ignoreCase = true) -> {
+                val slug = sourceUrl.ifBlank { repo }.removePrefix("https://gitlab.com/").removePrefix("http://gitlab.com/").trim('/')
+                "https://gitlab.com/$slug"
+            }
+            sourceType.equals("fdroid", ignoreCase = true) || sourceType.equals("izzyondroid", ignoreCase = true) -> {
+                "https://github.com/$repo"
+            }
+            sourceType.equals("direct", ignoreCase = true) -> {
+                sourceUrl.takeIf { it.startsWith("https://", ignoreCase = true) } ?: "https://github.com/$repo"
+            }
+            else -> "https://github.com/$repo"
+        }
+
+    val sourceRepoDisplay: String
+        get() = sourceRepoWebUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
+
+    val isGithubHostedRepo: Boolean
+        get() = sourceRepoWebUrl.startsWith("https://github.com/", ignoreCase = true)
+
+    val releasePageFallbackUrl: String
+        get() = when (sourceType.lowercase(java.util.Locale.ROOT)) {
+            "fdroid" -> "https://f-droid.org/packages/$packageName/"
+            "izzyondroid" -> "https://apt.izzysoft.de/fdroid/index/apk/$packageName"
+            "codeberg" -> "${sourceRepoWebUrl.trimEnd('/')}/releases"
+            "gitlab" -> "${sourceRepoWebUrl.trimEnd('/')}/-/releases"
+            "direct" -> sourceUrl.takeIf { it.startsWith("https://", ignoreCase = true) } ?: sourceRepoWebUrl
+            else -> "https://github.com/$repo/releases"
+        }
+
     val releaseCacheKey: String
-        get() = if (sourceType == "github") repo else "$sourceType:$packageName:$repo"
+        get() = if (sourceType.equals("github", ignoreCase = true)) repo else "${sourceType.lowercase(java.util.Locale.ROOT)}:$packageName:$repo"
 }
 
 @Immutable

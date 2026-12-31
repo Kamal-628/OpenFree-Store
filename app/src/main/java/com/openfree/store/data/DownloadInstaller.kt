@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
@@ -35,7 +34,7 @@ import kotlin.concurrent.thread
 object DownloadInstaller {
     private const val PREFS_NAME = "openfree_apk_cache"
     private const val KEY_CACHED_APKS = "cached_apks_json"
-    private const val USER_AGENT = "OpenFree-Store/1.4.2 (Android)"
+    private const val USER_AGENT = "OpenFree-Store/1.5.0 (Android)"
     private const val ACCEPT_APK = "application/octet-stream, application/vnd.android.package-archive, */*"
     private const val MAX_REDIRECTS = 8
     private const val CONNECT_TIMEOUT_MS = 20_000
@@ -56,9 +55,11 @@ object DownloadInstaller {
     @Volatile
     var globalStateListener: ((packageName: String, state: DownloadState) -> Unit)? = null
 
+    private val cacheLock = Any()
+
     fun isUnmeteredNetwork(context: Context): Boolean {
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return true
+            ?: return false
         val active = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(active) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -68,14 +69,13 @@ object DownloadInstaller {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private fun apkStorageDir(context: Context): File {
-        val ext = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-        val dir = ext ?: File(context.cacheDir, "apks")
+        val dir = File(context.applicationContext.filesDir, "apks")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
     /** Load persisted cached APK records, pruning any missing or zero-size files. */
-    fun loadCachedApks(context: Context): Map<String, CachedApkInfo> {
+    fun loadCachedApks(context: Context): Map<String, CachedApkInfo> = synchronized(cacheLock) {
         val stored = CatalogUtils.parseCachedApks(prefs(context).getString(KEY_CACHED_APKS, null))
         if (stored.isEmpty()) return emptyMap()
         val valid = linkedMapOf<String, CachedApkInfo>()
@@ -92,11 +92,11 @@ object DownloadInstaller {
         return valid
     }
 
-    private fun saveCachedApks(context: Context, entries: Map<String, CachedApkInfo>) {
+    private fun saveCachedApks(context: Context, entries: Map<String, CachedApkInfo>) = synchronized(cacheLock) {
         prefs(context).edit().putString(KEY_CACHED_APKS, CatalogUtils.serializeCachedApks(entries)).apply()
     }
 
-    private fun recordCachedApk(context: Context, info: CachedApkInfo) {
+    private fun recordCachedApk(context: Context, info: CachedApkInfo) = synchronized(cacheLock) {
         val current = loadCachedApks(context).toMutableMap()
         val previous = current[info.packageName]
         if (previous != null && previous.filePath != info.filePath) {
@@ -192,15 +192,39 @@ object DownloadInstaller {
             } else {
                 android.content.pm.PackageManager.GET_SIGNATURES
             }
-            val installedInfo = pm.getPackageInfo(packageName, flags)
-            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return true
+            if (archiveInfo.packageName != null && archiveInfo.packageName != packageName) {
+                return true
+            }
+            val installedInfo = try {
+                pm.getPackageInfo(packageName, flags)
+            } catch (_: Exception) {
+                return false // App not installed yet
+            }
             val match = CatalogUtils.signingCertsMatch(
                 certSha256Set(installedInfo),
                 certSha256Set(archiveInfo)
             )
             match == false
         } catch (_: Exception) {
-            false // App not installed or inspection unavailable — proceed normally
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifySelfUpdatePinnedCert(appContext: Context, apkFile: File): Boolean {
+        return try {
+            val pm = appContext.packageManager
+            val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            val archiveCerts = certSha256Set(archiveInfo)
+            archiveCerts.isNotEmpty() && CatalogUtils.PINNED_RELEASE_CERT_SHA256 in archiveCerts
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -254,10 +278,22 @@ object DownloadInstaller {
         val file = File(cached.filePath)
         if (!file.exists() || !file.isFile || file.length() <= 0L) {
             deleteCachedApk(appContext, app.packageName)
-            onState(DownloadState.Failed("Cached APK is missing or incomplete. Tap Download to fetch it again."))
+            onState(DownloadState.Failed("Cached APK is missing or incomplete. Tap Download to fetch it again.", fallbackUrl = app.releasePageFallbackUrl))
             return false
         }
-        return launchInstallIntent(appContext, app.packageName, file, cached.assetName, cached, null, onState)
+        val header = ByteArray(4)
+        val read = try { FileInputStream(file).use { it.read(header) } } catch (_: Exception) { 0 }
+        val (basicsOk, basicsErr) = CatalogUtils.verifyApkFileBasics(
+            fileSize = file.length(),
+            expectedSize = 0L,
+            firstBytes = if (read > 0) header.copyOf(read) else ByteArray(0)
+        )
+        if (!basicsOk) {
+            deleteCachedApk(appContext, app.packageName)
+            onState(DownloadState.Failed(basicsErr ?: "Cached APK is corrupted.", fallbackUrl = app.releasePageFallbackUrl))
+            return false
+        }
+        return launchInstallIntent(appContext, app.packageName, file, cached.assetName, cached, app.releasePageFallbackUrl, onState)
     }
 
     private fun launchInstallIntent(
@@ -269,13 +305,24 @@ object DownloadInstaller {
         fallbackUrl: String?,
         onState: (DownloadState) -> Unit
     ): Boolean {
-        if (hasSigningKeyMismatch(appContext, packageName, file)) {
+        // Verify self-updates match OpenFree Store's permanent RSA 4096 release certificate
+        if (packageName == appContext.packageName && !verifySelfUpdatePinnedCert(appContext, file)) {
+            try { file.delete() } catch (_: Exception) {}
             onState(
                 DownloadState.Failed(
-                    "Signing key mismatch (for example, debug vs release key). In-place update will fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE. Back up your settings, uninstall the old app once, then install this downloaded APK.",
+                    "Self-update signing certificate does not match OpenFree Store's pinned release key. Download blocked for safety.",
                     fallbackUrl = fallbackUrl
                 )
             )
+            return false
+        }
+        if (hasSigningKeyMismatch(appContext, packageName, file)) {
+            val message = if (packageName == appContext.packageName) {
+                "Signing key mismatch (old debug vs permanent release key). Download the APK via your browser first (uninstalling deletes this app's cached copy), back up settings, uninstall once, then install the browser-downloaded APK."
+            } else {
+                "Signing key mismatch (or package mismatch). In-place update would fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE. Back up app data, uninstall the old copy once, then install."
+            }
+            onState(DownloadState.Failed(message, fallbackUrl = fallbackUrl))
             return false
         }
         return try {
@@ -303,7 +350,7 @@ object DownloadInstaller {
     }
 
     /** Delete the cached APK file and metadata for a single app. */
-    fun deleteCachedApk(context: Context, packageName: String): Boolean {
+    fun deleteCachedApk(context: Context, packageName: String): Boolean = synchronized(cacheLock) {
         val current = loadCachedApks(context).toMutableMap()
         val removed = current.remove(packageName) ?: return false
         try { File(removed.filePath).delete() } catch (_: Exception) {}
@@ -359,7 +406,7 @@ object DownloadInstaller {
         emit(DownloadState.Resolving("Connecting to ${app.sourceLabel}..."))
         thread(name = "openfree-dl-${app.packageName}") {
             var fallbackPage = CatalogRepository.getCachedRelease(app)?.pageUrl
-                ?: "https://github.com/${app.repo}/releases/latest"
+                ?: app.releasePageFallbackUrl
             var partFile: File? = null
             var deletePartOnError = false
 
@@ -391,7 +438,12 @@ object DownloadInstaller {
                     return@thread
                 }
 
-                val safeFileName = CatalogUtils.sanitizeApkFileName(chosenAsset.name, app.name)
+                val safeFileName = CatalogUtils.buildUniqueApkFileName(
+                    packageName = app.packageName,
+                    releaseTag = releaseTag,
+                    rawName = chosenAsset.name,
+                    fallbackName = app.name
+                )
                 handle.activeFileName = safeFileName
                 val downloadDir = apkStorageDir(appContext)
                 val targetFile = File(downloadDir, safeFileName)
@@ -441,9 +493,13 @@ object DownloadInstaller {
                             throw IOException(message)
                         }
 
-                        val isPartial = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L
+                        val contentRangeValid = CatalogUtils.isValidContentRange(
+                            conn.getHeaderField("Content-Range"),
+                            resumeOffset
+                        )
+                        val isPartial = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L && contentRangeValid
                         if (!isPartial && resumeOffset > 0L) {
-                            // Server ignored Range and sent 200 OK — restart cleanly
+                            // Server ignored Range or returned a mismatched Content-Range — restart cleanly
                             tempFile.delete()
                             resumeOffset = 0L
                         }
@@ -683,15 +739,14 @@ object DownloadInstaller {
     }
 
     fun cancelDownload(context: Context, packageName: String) {
-        val handle = activeDownloads.remove(packageName)
-        if (handle != null) {
-            handle.cancelFlag.set(true)
+        val handle = activeDownloads[packageName]
+        if (handle != null && handle.cancelFlag.compareAndSet(false, true)) {
             thread(name = "openfree-cancel-$packageName") {
                 try { handle.connection?.disconnect() } catch (_: Exception) {}
             }
-        }
-        mainHandler.post {
-            globalStateListener?.invoke(packageName, DownloadState.Cancelled)
+            mainHandler.post {
+                globalStateListener?.invoke(packageName, DownloadState.Cancelled)
+            }
         }
     }
 

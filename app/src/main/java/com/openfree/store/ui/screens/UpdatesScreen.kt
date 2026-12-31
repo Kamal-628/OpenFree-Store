@@ -65,15 +65,27 @@ fun UpdatesScreen(
     var showHistory by remember { mutableStateOf(false) }
     var expandedChangelogs by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val installedApps = apps.filter { it.packageName in installedMap }
-        .sortedWith(
-            compareByDescending<StoreApp> { updateStates[it.packageName] is UpdateState.UpdateAvailable }
-                .thenBy { it.name.lowercase() }
-        )
+    val dateFormatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val installedApps = remember(apps, installedMap, updateStates) {
+        apps.filter { it.packageName in installedMap }
+            .sortedWith(
+                compareByDescending<StoreApp> { updateStates[it.packageName] is UpdateState.UpdateAvailable }
+                    .thenBy { it.name.lowercase(java.util.Locale.ROOT) }
+            )
+    }
+    val readyToInstallApps = remember(apps, cachedApksMap, installedMap) {
+        apps.filter { it.packageName in cachedApksMap && it.packageName !in installedMap }
+    }
 
-    val updatesAvailable = installedApps.count { updateStates[it.packageName] is UpdateState.UpdateAvailable }
-    val upToDateCount = installedApps.count { updateStates[it.packageName] is UpdateState.UpToDate }
-    val failedCount = installedApps.count { updateStates[it.packageName] is UpdateState.Failed }
+    val updatesAvailable = remember(installedApps, updateStates) {
+        installedApps.count { updateStates[it.packageName] is UpdateState.UpdateAvailable }
+    }
+    val upToDateCount = remember(installedApps, updateStates) {
+        installedApps.count { updateStates[it.packageName] is UpdateState.UpToDate }
+    }
+    val failedCount = remember(installedApps, updateStates) {
+        installedApps.count { updateStates[it.packageName] is UpdateState.Failed }
+    }
 
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = checkingAll,
@@ -166,7 +178,7 @@ fun UpdatesScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when {
-                                checkingAll -> "Checking GitHub releases..."
+                                checkingAll -> "Checking official releases..."
                                 installedApps.isEmpty() -> "No apps installed"
                                 else -> "Check for updates"
                             }
@@ -203,10 +215,9 @@ fun UpdatesScreen(
                             Text("Auto-check on launch", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
                             Text(
                                 text = if (lastCheckedMillis > 0L) {
-                                    "Last checked: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                                        .format(Date(lastCheckedMillis))
+                                    "Last checked: " + dateFormatter.format(Date(lastCheckedMillis))
                                 } else {
-                                    "Uses GitHub API (off by default to save quota)"
+                                    "Checks official release APIs (off by default to save quota)"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textMuted
@@ -301,8 +312,7 @@ fun UpdatesScreen(
             }
         }
 
-        // Downloaded & Ready to Install section (even for apps not yet installed)
-        val readyToInstallApps = apps.filter { it.packageName in cachedApksMap }
+        // Downloaded & Ready to Install section (only for apps not yet installed to avoid duplicate rows)
         if (readyToInstallApps.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(8.dp))
@@ -334,7 +344,7 @@ fun UpdatesScreen(
                 EmptyState(
                     icon = Icons.Default.SystemUpdate,
                     title = "No catalog apps installed yet",
-                    subtitle = "Install an open-source app from Home and you can track its GitHub updates here.",
+                    subtitle = "Install an open-source app from Home and you can track its official updates here.",
                     actionLabel = "Browse Home",
                     onAction = onBrowseHome
                 )
@@ -441,7 +451,7 @@ fun UpdatesScreen(
                                             ) {
                                                 Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(14.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text("Full release notes on GitHub", fontSize = 12.sp)
+                                                Text("Full release notes on ${app.sourceLabel}", fontSize = 12.sp)
                                             }
                                         }
                                     }

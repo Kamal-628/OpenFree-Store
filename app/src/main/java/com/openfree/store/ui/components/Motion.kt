@@ -58,8 +58,8 @@ import com.openfree.store.ui.theme.LocalOpenFreeColors
 import kotlinx.coroutines.delay
 
 object MotionPrefs {
-    @Volatile
-    private var cachedEnabled: Boolean = readSystemEnabled()
+    private val animationsEnabledState = mutableStateOf(readSystemEnabled())
+    private val lowRamDeviceState = mutableStateOf(false)
 
     private fun readSystemEnabled(): Boolean = try {
         ValueAnimator.areAnimatorsEnabled()
@@ -68,16 +68,33 @@ object MotionPrefs {
     }
 
     val animationsEnabled: Boolean
-        get() = cachedEnabled
+        get() = animationsEnabledState.value
+
+    val decorativeMotionEnabled: Boolean
+        get() = animationsEnabledState.value && !lowRamDeviceState.value
+
+    fun init(context: android.content.Context) {
+        lowRamDeviceState.value = try {
+            val am = context.applicationContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            am?.isLowRamDevice == true
+        } catch (_: Exception) {
+            false
+        }
+        refresh()
+    }
 
     fun refresh() {
-        cachedEnabled = readSystemEnabled()
+        animationsEnabledState.value = readSystemEnabled()
     }
 }
 
 /** Checks Android's animator duration scale so reduced-motion users get instant transitions. */
 @Composable
 fun rememberAnimationsEnabled(): Boolean = MotionPrefs.animationsEnabled
+
+/** Disables purely decorative infinite loops when reduced motion or low-RAM mode is active. */
+@Composable
+fun rememberDecorativeMotionEnabled(): Boolean = MotionPrefs.decorativeMotionEnabled
 
 /** Tactile spring press scale modifier for cards and hero elements. */
 @Composable
@@ -206,7 +223,7 @@ fun ShimmerBox(
     cornerRadius: Dp = 10.dp
 ) {
     val colors = LocalOpenFreeColors.current
-    val enabled = rememberAnimationsEnabled()
+    val enabled = rememberDecorativeMotionEnabled()
     val base = if (colors.isDark) Color(0xFF1D2036) else Color(0xFFE6E9F5)
     val highlight = if (colors.isDark) Color(0xFF2B3050) else Color(0xFFF3F5FC)
 
@@ -275,7 +292,7 @@ fun AnimatedOrbHalo(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val enabled = rememberAnimationsEnabled()
+    val enabled = rememberDecorativeMotionEnabled()
     val pulse = if (enabled) {
         val transition = rememberInfiniteTransition(label = "orbHalo")
         val p by transition.animateFloat(
@@ -386,7 +403,7 @@ fun OpenFreeWaveLoader(
     secondaryColor: Color = LocalOpenFreeColors.current.accent,
     cycles: Float = 2.5f
 ) {
-    val enabled = rememberAnimationsEnabled()
+    val enabled = rememberDecorativeMotionEnabled()
     val phase = if (enabled) {
         val transition = rememberInfiniteTransition(label = "waveLoader")
         val p by transition.animateFloat(

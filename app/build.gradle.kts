@@ -21,8 +21,8 @@ android {
         applicationId = "com.openfree.store"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.4.2"
+        versionCode = 8
+        versionName = "1.5.0"
     }
     signingConfigs {
         if (hasReleaseSigning) {
