@@ -42,7 +42,7 @@ fun SelfUpdateDialog(
     var downloadState by remember(release.tag) { mutableStateOf<DownloadState>(DownloadState.Idle) }
     val recAsset = release.recommendedAsset
     val hasCachedMatch = cachedApk != null && !CatalogUtils.isNewer(release.tag, cachedApk.tag)
-    val isBusy = downloadState is DownloadState.Resolving || downloadState is DownloadState.Downloading
+    val isBusy = CatalogUtils.isDownloadActive(downloadState)
     val notes = remember(release.body) { CatalogUtils.stripMarkdownLite(release.body).take(1200) }
     val dateLabel = remember(release.publishedAt) { CatalogUtils.formatShortDate(release.publishedAt) }
 
@@ -84,96 +84,113 @@ fun SelfUpdateDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                Text(
-                    text = buildString {
-                        append("Installed: $installedVersion → New: ${release.tag}")
-                        if (dateLabel.isNotBlank()) append(" • $dateLabel")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted
-                )
-
-                recAsset?.let { asset ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.surfaceElevated,
-                        border = BorderStroke(1.dp, colors.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = if (hasCachedMatch) "Already downloaded & ready" else asset.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (hasCachedMatch) colors.accentTeal else colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${CatalogUtils.abiBadgeLabel(asset.name)} • ${CatalogUtils.formatBytes(if (hasCachedMatch) cachedApk!!.sizeBytes else asset.sizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted
-                            )
-                        }
-                    }
-                }
-
-                if (notes.isNotBlank()) {
-                    Text("What's new", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                     Text(
-                        text = notes,
+                        text = buildString {
+                            append("Installed: $installedVersion → New: ${release.tag}")
+                            if (dateLabel.isNotBlank()) append(" • $dateLabel")
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        lineHeight = 18.sp
+                        color = colors.textMuted
                     )
-                }
 
-                when (val st = downloadState) {
-                    DownloadState.Idle -> Unit
-                    is DownloadState.Resolving -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
-                        }
-                    }
-                    is DownloadState.Downloading -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val sizeLine = buildString {
-                                if (st.paused) append("Paused • ")
-                                if (st.progressPercent != null) append("${st.progressPercent}% • ")
-                                append(CatalogUtils.formatBytes(st.downloadedBytes))
-                                if (st.totalBytes > 0) append(" / ${CatalogUtils.formatBytes(st.totalBytes)}")
-                            }
-                            Text(sizeLine, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
-                            if (st.progressPercent != null) {
-                                LinearProgressIndicator(
-                                    progress = { st.progressPercent / 100f },
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                    recAsset?.let { asset ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.surfaceElevated,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = if (hasCachedMatch) "Already downloaded & ready" else asset.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (hasCachedMatch) colors.accentTeal else colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)))
+                                Text(
+                                    text = "${CatalogUtils.abiBadgeLabel(asset.name)} • ${CatalogUtils.formatBytes(if (hasCachedMatch) cachedApk!!.sizeBytes else asset.sizeBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted
+                                )
                             }
                         }
                     }
-                    is DownloadState.ReadyToInstall -> {
+
+                    if (notes.isNotBlank()) {
+                        Text("What's new", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                         Text(
-                            text = "Ready! Opening Android installer for ${st.fileName}.",
+                            text = notes,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.accentTeal,
-                            fontWeight = FontWeight.SemiBold
+                            color = colors.textSecondary,
+                            lineHeight = 18.sp
                         )
                     }
-                    is DownloadState.NeedsPermission -> {
-                        Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.warning)
-                    }
-                    is DownloadState.Failed -> {
-                        Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
-                    }
-                    DownloadState.Cancelled -> {
-                        Text("Download cancelled.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+
+                    when (val st = downloadState) {
+                        DownloadState.Idle -> Unit
+                        is DownloadState.Resolving -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OpenFreeWaveLoader(height = 14.dp)
+                                Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                            }
+                        }
+                        is DownloadState.Downloading -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val sizeLine = CatalogUtils.formatDownloadProgressLine(
+                                    downloadedBytes = st.downloadedBytes,
+                                    totalBytes = st.totalBytes,
+                                    progressPercent = st.progressPercent,
+                                    paused = st.paused
+                                )
+                                Text(sizeLine, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                                WavyProgressBar(
+                                    progress = st.progressPercent?.let { it / 100f },
+                                    paused = st.paused,
+                                    height = 14.dp
+                                )
+                            }
+                        }
+                        is DownloadState.Verifying -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OpenFreeWaveLoader(height = 14.dp)
+                                Text(
+                                    text = "Verifying APK integrity...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.accentTeal,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                        is DownloadState.ReadyToInstall -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnimatedCompletionCheck(
+                                    color = colors.accentTeal,
+                                    size = 18.dp,
+                                    strokeWidth = 2.4.dp
+                                )
+                                Text(
+                                    text = "Ready! Opening Android installer for ${st.fileName}.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.accentTeal,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        is DownloadState.NeedsPermission -> {
+                            Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.warning)
+                        }
+                        is DownloadState.Failed -> {
+                            Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        }
+                        DownloadState.Cancelled -> {
+                            Text("Download cancelled.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                        }
                     }
                 }
-            }
             }
         },
         confirmButton = {
@@ -187,6 +204,7 @@ fun SelfUpdateDialog(
                     Text("Cancel", color = colors.error)
                 }
             } else {
+                val isRetry = downloadState is DownloadState.Failed || downloadState is DownloadState.Cancelled
                 Button(
                     onClick = {
                         if (hasCachedMatch) {
@@ -213,12 +231,23 @@ fun SelfUpdateDialog(
                     )
                 ) {
                     Icon(
-                        if (hasCachedMatch) Icons.Default.InstallMobile else Icons.Default.Download,
+                        when {
+                            hasCachedMatch -> Icons.Default.InstallMobile
+                            isRetry -> Icons.Default.Refresh
+                            else -> Icons.Default.Download
+                        },
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (hasCachedMatch) "Install now" else "Update now", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        when {
+                            hasCachedMatch -> "Install now"
+                            isRetry -> "Retry"
+                            else -> "Update now"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         },

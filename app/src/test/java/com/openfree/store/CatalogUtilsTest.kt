@@ -565,4 +565,76 @@ class CatalogUtilsTest {
         assertEquals(1f, CatalogUtils.computeCheckmarkProgress(1f), 0.0001f)
         assertEquals(1f, CatalogUtils.computeCheckmarkProgress(1.5f), 0.0001f)
     }
+
+    @Test
+    fun downloadProgressAndFormat_handlesUnknownTotalAndZeroBytesHonesty() {
+        // Content-Length missing (-1) -> fall back to API asset size (15.6 MB)
+        assertEquals(16_351_098L, CatalogUtils.effectiveTotalBytes(-1L, 16_351_098L))
+        assertEquals(16_351_098L, CatalogUtils.effectiveTotalBytes(0L, 16_351_098L))
+        assertEquals(10_000_000L, CatalogUtils.effectiveTotalBytes(10_000_000L, 16_351_098L))
+        assertEquals(0L, CatalogUtils.effectiveTotalBytes(-1L, 0L))
+
+        // 0 bytes downloaded MUST print "0 B", never "Unknown size"
+        assertEquals("0 B", CatalogUtils.formatDownloadedBytes(0L))
+        assertEquals("0% • 0 B / 15.6 MB", CatalogUtils.formatDownloadProgressLine(0L, 16_351_098L, 0))
+        assertEquals("50% • 7.8 MB / 15.6 MB", CatalogUtils.formatDownloadProgressLine(8_175_549L, 16_351_098L, 50))
+        assertEquals("Paused • 50% • 7.8 MB / 15.6 MB", CatalogUtils.formatDownloadProgressLine(8_175_549L, 16_351_098L, 50, paused = true))
+        // Both unknown -> indeterminate bytes only, no fake % or "Unknown size"
+        assertEquals("3.0 MB", CatalogUtils.formatDownloadProgressLine(3L * 1024 * 1024, 0L, null))
+    }
+
+    @Test
+    fun redirectAndRateLimitHelpers_followHttpsAndRejectInsecureHops() {
+        assertTrue(CatalogUtils.isRedirectStatus(301))
+        assertTrue(CatalogUtils.isRedirectStatus(302))
+        assertTrue(CatalogUtils.isRedirectStatus(307))
+        assertTrue(CatalogUtils.isRedirectStatus(308))
+        assertFalse(CatalogUtils.isRedirectStatus(200))
+        assertFalse(CatalogUtils.isRedirectStatus(404))
+
+        val githubHop = "https://release-assets.githubusercontent.com/pkg/OpenFree-Store-v1.4.2.apk"
+        assertEquals(githubHop, CatalogUtils.resolveHttpRedirect("https://github.com/a/b/releases/download/v1.4.2/app.apk", githubHop))
+        assertEquals("https://github.com/new/path.apk", CatalogUtils.resolveHttpRedirect("https://github.com/old/a.apk", "/new/path.apk"))
+        assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", "http://insecure.example.com/a.apk"))
+        assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", ""))
+
+        val now = 1_000_000_000L
+        assertEquals(45L, CatalogUtils.parseRetryAfterSeconds("45", null, now))
+        assertEquals(3600L, CatalogUtils.parseRetryAfterSeconds("99999", null, now))
+        assertEquals(120L, CatalogUtils.parseRetryAfterSeconds(null, ((now + 120_000L) / 1000L).toString(), now))
+        assertEquals(null, CatalogUtils.parseRetryAfterSeconds(null, null, now))
+    }
+
+    @Test
+    fun apkVerificationAndSha256_catchCorruptEmptyHtmlAndMismatch() {
+        val zipHeader = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+        val htmlHeader = "<!DO".toByteArray()
+        val validSha = "a53045701583088f6a1f7627c6d836084d762afb6d8db78139efa0eac7c7cd9f"
+
+        assertTrue(CatalogUtils.verifyApkFileBasics(16_351_098L, 16_351_098L, zipHeader).first)
+        assertTrue(CatalogUtils.verifyApkFileBasics(500_000L, 0L, zipHeader).first)
+        assertFalse(CatalogUtils.verifyApkFileBasics(0L, 100L, zipHeader).first)
+        assertFalse(CatalogUtils.verifyApkFileBasics(500L, 500L, htmlHeader).first)
+        assertFalse(CatalogUtils.verifyApkFileBasics(1000L, 2000L, zipHeader).first)
+
+        assertEquals(validSha, CatalogUtils.parseSha256Digest("sha256:$validSha"))
+        assertEquals(validSha, CatalogUtils.parseSha256Digest(validSha.uppercase()))
+        assertEquals("", CatalogUtils.parseSha256Digest("sha256:not-a-valid-hash"))
+        assertTrue(CatalogUtils.verifySha256Match(validSha, "sha256:$validSha"))
+        assertFalse(CatalogUtils.verifySha256Match("0".repeat(64), "sha256:$validSha"))
+        assertTrue(CatalogUtils.verifySha256Match("0".repeat(64), "")) // honest pass when API has no digest
+
+        // Retry state machine & self-update version detection (1.4.0 -> 1.4.1 / 1.4.2)
+        assertFalse(CatalogUtils.canStartOrRetryDownload(DownloadState.Resolving("x")))
+        assertFalse(CatalogUtils.canStartOrRetryDownload(DownloadState.Downloading("a.apk", 10, 10, 100)))
+        assertFalse(CatalogUtils.canStartOrRetryDownload(DownloadState.Verifying("a.apk")))
+        assertTrue(CatalogUtils.canStartOrRetryDownload(DownloadState.Failed("err")))
+        assertTrue(CatalogUtils.canStartOrRetryDownload(DownloadState.Cancelled))
+        assertTrue(CatalogUtils.canStartOrRetryDownload(DownloadState.Idle))
+
+        assertTrue(CatalogUtils.isNewer("v1.4.1", "1.4.0"))
+        assertTrue(CatalogUtils.isNewer("v1.4.2", "1.4.0"))
+        assertTrue(CatalogUtils.isNewer("v1.4.2", "1.4.1"))
+        assertFalse(CatalogUtils.isNewer("v1.4.2", "1.4.2"))
+    }
 }

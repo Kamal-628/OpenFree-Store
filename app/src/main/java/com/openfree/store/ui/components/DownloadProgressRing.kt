@@ -61,6 +61,7 @@ fun DownloadProgressRingFrame(
 ) {
     val showRing = state is DownloadState.Resolving ||
         state is DownloadState.Downloading ||
+        state is DownloadState.Verifying ||
         state is DownloadState.ReadyToInstall ||
         state is DownloadState.Failed
 
@@ -89,7 +90,7 @@ private fun ActiveDownloadRingFrame(
     val colors = LocalOpenFreeColors.current
     val animationsEnabled = rememberAnimationsEnabled()
 
-    val isResolving = state is DownloadState.Resolving
+    val isResolving = state is DownloadState.Resolving || state is DownloadState.Verifying
     val isDownloading = state is DownloadState.Downloading
     val isPaused = (state as? DownloadState.Downloading)?.paused == true
     val isReady = state is DownloadState.ReadyToInstall
@@ -129,6 +130,7 @@ private fun ActiveDownloadRingFrame(
             val pct = state.progressPercent?.let { "$it percent" } ?: "in progress"
             if (state.paused) "Download paused, $pct" else "Downloading, $pct"
         }
+        is DownloadState.Verifying -> "Verifying APK integrity"
         is DownloadState.ReadyToInstall -> "Download complete, ready to install"
         is DownloadState.Failed -> "Download failed"
         DownloadState.Cancelled -> "Download cancelled"
@@ -154,6 +156,7 @@ private fun ActiveDownloadRingFrame(
                 isFailed -> colors.error
                 isPaused -> colors.warning
                 isReady -> colors.accentTeal
+                state is DownloadState.Verifying -> colors.accentTeal.copy(alpha = if (animationsEnabled) pulseAlpha else 0.85f)
                 isResolving -> colors.accent.copy(alpha = if (animationsEnabled) pulseAlpha else 0.7f)
                 else -> colors.accentTeal
             }

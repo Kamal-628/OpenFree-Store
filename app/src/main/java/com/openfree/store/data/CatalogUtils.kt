@@ -664,6 +664,7 @@ object CatalogUtils {
                         .put("downloadCount", a.downloadCount)
                         .put("score", a.score)
                         .put("isRecommended", a.isRecommended)
+                        .put("sha256", a.sha256)
                 )
             }
             root.put(
@@ -703,7 +704,8 @@ object CatalogUtils {
                         sizeBytes = a.optLong("sizeBytes", 0L),
                         downloadCount = a.optInt("downloadCount", 0),
                         score = a.optInt("score", 0),
-                        isRecommended = a.optBoolean("isRecommended", false)
+                        isRecommended = a.optBoolean("isRecommended", false),
+                        sha256 = parseSha256Digest(a.optString("sha256", ""))
                     )
                 }
                 val tag = obj.optString("tag").trim()
@@ -783,9 +785,105 @@ object CatalogUtils {
         return ((safeDownloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
     }
 
-    /** Returns true while a download is actively resolving or transferring bytes. */
+    /** Returns true while a download is actively resolving, transferring bytes, or verifying integrity. */
     fun isDownloadActive(state: DownloadState): Boolean =
-        state is DownloadState.Resolving || state is DownloadState.Downloading
+        state is DownloadState.Resolving ||
+            state is DownloadState.Downloading ||
+            state is DownloadState.Verifying
+
+    /** Returns true when starting or retrying a download from `current` state is allowed. */
+    fun canStartOrRetryDownload(current: DownloadState): Boolean = !isDownloadActive(current)
+
+    /** Parse GitHub API asset digest strings (e.g. "sha256:abcdef...") into lowercase 64-char hex, or "". */
+    fun parseSha256Digest(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val stripped = raw.trim().lowercase(Locale.ROOT).removePrefix("sha256:")
+        return if (stripped.length == 64 && stripped.all { it in '0'..'9' || it in 'a'..'f' }) stripped else ""
+    }
+
+    /** Pick the best total byte count: HTTP Content-Length if > 0, else API asset size if > 0, else 0. */
+    fun effectiveTotalBytes(contentLength: Long, apiAssetSize: Long): Long = when {
+        contentLength > 0L -> contentLength
+        apiAssetSize > 0L -> apiAssetSize
+        else -> 0L
+    }
+
+    /** Format bytes downloaded so 0 never shows "Unknown size" (returns "0 B"). */
+    fun formatDownloadedBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return if (safe == 0L) "0 B" else formatBytes(safe)
+    }
+
+    /** Format human-readable live download progress line (e.g. "42% • 6.5 MB / 15.6 MB" or "3.2 MB"). */
+    fun formatDownloadProgressLine(
+        downloadedBytes: Long,
+        totalBytes: Long,
+        progressPercent: Int?,
+        paused: Boolean = false
+    ): String = buildString {
+        if (paused) append("Paused • ")
+        if (progressPercent != null) append("${progressPercent.coerceIn(0, 100)}% • ")
+        append(formatDownloadedBytes(downloadedBytes))
+        if (totalBytes > 0L) append(" / ${formatBytes(totalBytes)}")
+    }
+
+    /** HTTP redirect status codes handled explicitly so User-Agent/Accept headers survive cross-origin hops. */
+    fun isRedirectStatus(code: Int): Boolean =
+        code == 301 || code == 302 || code == 303 || code == 307 || code == 308
+
+    /** Resolve absolute or relative Location header safely, allowing HTTPS targets only. */
+    fun resolveHttpRedirect(currentUrl: String, locationHeader: String?): String? {
+        if (locationHeader.isNullOrBlank()) return null
+        return try {
+            val resolved = java.net.URI(currentUrl).resolve(locationHeader.trim()).toString()
+            if (resolved.startsWith("https://", ignoreCase = true)) resolved else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Parse Retry-After or X-RateLimit-Reset header into a bounded wait time in seconds. */
+    fun parseRetryAfterSeconds(
+        retryAfterHeader: String?,
+        resetEpochHeader: String?,
+        nowMillis: Long
+    ): Long? {
+        val retrySec = retryAfterHeader?.trim()?.toLongOrNull()
+        if (retrySec != null && retrySec > 0L) return retrySec.coerceAtMost(3600L)
+        val resetEpoch = resetEpochHeader?.trim()?.toLongOrNull()
+        if (resetEpoch != null && resetEpoch * 1000L > nowMillis) {
+            return ((resetEpoch * 1000L - nowMillis) / 1000L).coerceIn(1L, 3600L)
+        }
+        return null
+    }
+
+    /** Verify basic APK integrity: non-empty, ZIP magic header (PK\x03\x04), and expected size when known. */
+    fun verifyApkFileBasics(
+        fileSize: Long,
+        expectedSize: Long,
+        firstBytes: ByteArray
+    ): Pair<Boolean, String?> {
+        if (fileSize <= 0L) return false to "Downloaded APK file is empty."
+        val isZipHeader = firstBytes.size >= 4 &&
+            firstBytes[0] == 0x50.toByte() &&
+            firstBytes[1] == 0x4B.toByte() &&
+            firstBytes[2] == 0x03.toByte() &&
+            firstBytes[3] == 0x04.toByte()
+        if (!isZipHeader) {
+            return false to "Downloaded file is not a valid APK archive (possible error or captive-portal page)."
+        }
+        if (expectedSize > 0L && fileSize != expectedSize) {
+            return false to "Incomplete APK download (${formatBytes(fileSize)} of ${formatBytes(expectedSize)})."
+        }
+        return true to null
+    }
+
+    /** Verify SHA-256 hex digest when expectedDigest is provided (empty expectedDigest passes honestly). */
+    fun verifySha256Match(actualHex: String, expectedDigest: String): Boolean {
+        val expected = parseSha256Digest(expectedDigest)
+        if (expected.isEmpty()) return true
+        return parseSha256Digest(actualHex) == expected
+    }
 
     /** Sort a catalog list consistently across Home and Search screens. */
     fun sortApps(apps: List<StoreApp>, sort: AppSort): List<StoreApp> = when (sort) {

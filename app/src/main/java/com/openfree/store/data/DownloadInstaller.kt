@@ -1,11 +1,9 @@
 package com.openfree.store.data
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -14,18 +12,43 @@ import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.DownloadState
 import com.openfree.store.model.ReleaseAsset
 import com.openfree.store.model.StoreApp
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
+/**
+ * Direct HTTPS streaming APK downloader & verifier.
+ * Replaces Android's DownloadManager to eliminate OEM/Android 16 stalls in STATUS_PENDING,
+ * dropped User-Agent headers across GitHub -> release-assets redirects, missing Content-Length
+ * bugs, and opaque failure codes.
+ */
 object DownloadInstaller {
     private const val PREFS_NAME = "openfree_apk_cache"
     private const val KEY_CACHED_APKS = "cached_apks_json"
+    private const val USER_AGENT = "OpenFree-Store/1.4.2 (Android)"
+    private const val ACCEPT_APK = "application/octet-stream, application/vnd.android.package-archive, */*"
+    private const val MAX_REDIRECTS = 8
+    private const val CONNECT_TIMEOUT_MS = 20_000
+    private const val READ_TIMEOUT_MS = 30_000
+    private const val PROGRESS_THROTTLE_MS = 180L
+
+    private class ActiveDownload(val cancelFlag: AtomicBoolean) {
+        @Volatile
+        var connection: HttpURLConnection? = null
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val activeDownloadIds = ConcurrentHashMap<String, Long>()
-    private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val activeDownloads = ConcurrentHashMap<String, ActiveDownload>()
 
     /** Optional app-wide observer keeping progress rings synchronized across every screen. */
     @Volatile
@@ -41,6 +64,13 @@ object DownloadInstaller {
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun apkStorageDir(context: Context): File {
+        val ext = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val dir = ext ?: File(context.cacheDir, "apks")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
 
     /** Load persisted cached APK records, pruning any missing or zero-size files. */
     fun loadCachedApks(context: Context): Map<String, CachedApkInfo> {
@@ -66,7 +96,6 @@ object DownloadInstaller {
 
     private fun recordCachedApk(context: Context, info: CachedApkInfo) {
         val current = loadCachedApks(context).toMutableMap()
-        // If replacing an older cached APK for the same package with a different filename, remove the old file.
         val previous = current[info.packageName]
         if (previous != null && previous.filePath != info.filePath) {
             try { File(previous.filePath).delete() } catch (_: Exception) {}
@@ -127,13 +156,24 @@ object DownloadInstaller {
             onState(DownloadState.Failed("Cached APK is missing or incomplete. Tap Download to fetch it again."))
             return false
         }
+        return launchInstallIntent(appContext, file, cached.assetName, cached, null, onState)
+    }
+
+    private fun launchInstallIntent(
+        appContext: Context,
+        file: File,
+        displayName: String,
+        cached: CachedApkInfo,
+        fallbackUrl: String?,
+        onState: (DownloadState) -> Unit
+    ): Boolean {
         return try {
             val uri = FileProvider.getUriForFile(
                 appContext,
                 "${appContext.packageName}.fileprovider",
                 file
             )
-            onState(DownloadState.ReadyToInstall(cached.assetName, cached))
+            onState(DownloadState.ReadyToInstall(displayName, cached))
             val install = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -141,7 +181,12 @@ object DownloadInstaller {
             appContext.startActivity(install)
             true
         } catch (e: Exception) {
-            onState(DownloadState.Failed("Could not open installer: ${e.message ?: "unknown error"}"))
+            onState(
+                DownloadState.Failed(
+                    "Could not open Android installer: ${e.message ?: "unknown error"}",
+                    fallbackUrl = fallbackUrl
+                )
+            )
             false
         }
     }
@@ -151,11 +196,16 @@ object DownloadInstaller {
         val current = loadCachedApks(context).toMutableMap()
         val removed = current.remove(packageName) ?: return false
         try { File(removed.filePath).delete() } catch (_: Exception) {}
+        try { File(removed.filePath + ".part").delete() } catch (_: Exception) {}
         saveCachedApks(context, current)
         return true
     }
 
-    /** Download either a caller-selected APK asset or the Recommended asset from latest release. */
+    /**
+     * Download either a caller-selected APK asset or the Recommended asset from latest release.
+     * Supports HTTPS cross-origin redirects, HTTP Range resume, API size fallback when
+     * Content-Length is missing/-1, ZIP header validation, and SHA-256 verification.
+     */
     fun downloadAndInstall(
         context: Context,
         app: StoreApp,
@@ -189,30 +239,27 @@ object DownloadInstaller {
             return
         }
 
-        if (activeDownloadIds.containsKey(app.packageName)) {
+        val handle = ActiveDownload(AtomicBoolean(false))
+        if (activeDownloads.putIfAbsent(app.packageName, handle) != null) {
             emit(DownloadState.Resolving("Download already in progress for ${app.name}."))
             return
         }
 
-        val cancelFlag = AtomicBoolean(false)
-        cancelFlags[app.packageName] = cancelFlag
-
-        emit(DownloadState.Resolving("Checking latest release of ${app.name}..."))
+        emit(DownloadState.Resolving("Connecting to ${app.sourceLabel}..."))
         thread(name = "openfree-dl-${app.packageName}") {
-            val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            var downloadId = -1L
+            var fallbackPage = CatalogRepository.getCachedRelease(app)?.pageUrl
+                ?: "https://github.com/${app.repo}/releases/latest"
+            var partFile: File? = null
+            var deletePartOnError = false
+
             try {
-                if (dm == null) throw IllegalStateException("System DownloadManager is unavailable.")
                 val chosenAsset: ReleaseAsset
                 val releaseTag: String
-                val fallbackPage: String
                 if (preferredAsset != null) {
                     chosenAsset = preferredAsset
                     releaseTag = knownReleaseTag?.takeIf { it.isNotBlank() }
                         ?: CatalogRepository.getCachedRelease(app)?.tag
                         ?: "latest"
-                    fallbackPage = CatalogRepository.getCachedRelease(app)?.pageUrl
-                        ?: "https://github.com/${app.repo}/releases/latest"
                 } else {
                     val rel = CatalogRepository.fetchLatestRelease(app)
                     releaseTag = rel.tag
@@ -228,189 +275,327 @@ object DownloadInstaller {
                     }
                 }
 
-                if (cancelFlag.get()) {
+                if (handle.cancelFlag.get()) {
                     emit(DownloadState.Cancelled)
                     return@thread
                 }
 
                 val safeFileName = CatalogUtils.sanitizeApkFileName(chosenAsset.name, app.name)
-                val downloadDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                    ?: throw IllegalStateException("Storage directory is unavailable.")
-                if (!downloadDir.exists()) downloadDir.mkdirs()
-
+                val downloadDir = apkStorageDir(appContext)
                 val targetFile = File(downloadDir, safeFileName)
-                if (targetFile.exists()) targetFile.delete()
+                val tempFile = File(downloadDir, "$safeFileName.part")
+                partFile = tempFile
 
-                val label = if (releaseTag.isNotBlank() && releaseTag != "latest") "${app.name} $releaseTag" else app.name
-                val req = DownloadManager.Request(Uri.parse(chosenAsset.downloadUrl))
-                    .setTitle(label)
-                    .setDescription("Downloading from GitHub releases")
-                    .setMimeType("application/vnd.android.package-archive")
-                    .setAllowedOverMetered(!wifiOnly)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, safeFileName)
-
-                downloadId = dm.enqueue(req)
-                activeDownloadIds[app.packageName] = downloadId
-
-                emit(
-                    DownloadState.Downloading(
-                        fileName = safeFileName,
-                        progressPercent = if (chosenAsset.sizeBytes > 0) 0 else null,
-                        downloadedBytes = 0L,
-                        totalBytes = chosenAsset.sizeBytes
-                    )
-                )
-
-                var downloadedFile: File? = null
-                var done = false
-                while (!done) {
-                    if (cancelFlag.get()) {
-                        dm.remove(downloadId)
-                        emit(DownloadState.Cancelled)
-                        return@thread
+                // Resume partial download if valid and smaller than expected asset size
+                var resumeOffset = 0L
+                if (tempFile.exists() && tempFile.isFile) {
+                    val existing = tempFile.length()
+                    if (existing > 0L && (chosenAsset.sizeBytes <= 0L || existing < chosenAsset.sizeBytes)) {
+                        resumeOffset = existing
+                    } else if (existing > 0L && chosenAsset.sizeBytes > 0L && existing == chosenAsset.sizeBytes) {
+                        // Already completely downloaded in .part — jump straight to verification!
+                        resumeOffset = existing
+                    } else {
+                        tempFile.delete()
                     }
-                    Thread.sleep(450)
-                    dm.query(DownloadManager.Query().setFilterById(downloadId))?.use { c ->
-                        if (!c.moveToFirst()) {
-                            emit(DownloadState.Cancelled)
-                            return@thread
+                }
+
+                val expectedApiSize = chosenAsset.sizeBytes.coerceAtLeast(0L)
+                val alreadyComplete = expectedApiSize > 0L && resumeOffset == expectedApiSize
+                if (!alreadyComplete) {
+                    var (conn, code) = openFollowingRedirects(
+                        initialUrl = chosenAsset.downloadUrl,
+                        resumeOffset = resumeOffset,
+                        handle = handle
+                    )
+
+                    // If Range was rejected (416), cleanly restart from byte 0
+                    if (code == 416 && resumeOffset > 0L) {
+                        conn.disconnect()
+                        tempFile.delete()
+                        resumeOffset = 0L
+                        val retry = openFollowingRedirects(
+                            initialUrl = chosenAsset.downloadUrl,
+                            resumeOffset = 0L,
+                            handle = handle
+                        )
+                        conn = retry.first
+                        code = retry.second
+                    }
+
+                    try {
+                        if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                            val message = buildHttpErrorMessage(code, conn)
+                            throw IOException(message)
                         }
-                        val statusIdx = c.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                        val totalIdx = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                        val soFarIdx = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                        val reasonIdx = c.getColumnIndex(DownloadManager.COLUMN_REASON)
-                        val localUriIdx = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
 
-                        val status = if (statusIdx >= 0) c.getInt(statusIdx) else DownloadManager.STATUS_FAILED
-                        val total = if (totalIdx >= 0) c.getLong(totalIdx) else -1L
-                        val soFar = if (soFarIdx >= 0) c.getLong(soFarIdx) else 0L
+                        val isPartial = code == HttpURLConnection.HTTP_PARTIAL && resumeOffset > 0L
+                        if (!isPartial && resumeOffset > 0L) {
+                            // Server ignored Range and sent 200 OK — restart cleanly
+                            tempFile.delete()
+                            resumeOffset = 0L
+                        }
 
-                        when (status) {
-                            DownloadManager.STATUS_SUCCESSFUL -> {
-                                val localUriStr = if (localUriIdx >= 0) c.getString(localUriIdx) else null
-                                val path = localUriStr?.let { Uri.parse(it).path }
-                                downloadedFile = if (!path.isNullOrBlank()) File(path) else targetFile
-                                done = true
-                            }
-                            DownloadManager.STATUS_FAILED -> {
-                                val reason = if (reasonIdx >= 0) c.getInt(reasonIdx) else 0
-                                throw IllegalStateException("Download failed (code $reason). Check connection and retry.")
-                            }
-                            DownloadManager.STATUS_PAUSED -> {
-                                val effTotal = if (total > 0) total else chosenAsset.sizeBytes
-                                val pct = CatalogUtils.computeDownloadProgressPercent(soFar, effTotal)
+                        val rawContentLength = conn.contentLengthLong
+                        val httpTotalBytes = when {
+                            rawContentLength > 0L && isPartial -> resumeOffset + rawContentLength
+                            rawContentLength > 0L -> rawContentLength
+                            else -> -1L
+                        }
+                        val effectiveTotal = CatalogUtils.effectiveTotalBytes(httpTotalBytes, expectedApiSize)
+                        var downloaded = resumeOffset
+                        var lastEmitMs = 0L
+                        var lastPercent = -2
+
+                        fun emitProgress(force: Boolean) {
+                            val now = System.currentTimeMillis()
+                            val pct = CatalogUtils.computeDownloadProgressPercent(downloaded, effectiveTotal)
+                            if (force || now - lastEmitMs >= PROGRESS_THROTTLE_MS || (pct != null && pct != lastPercent)) {
+                                lastEmitMs = now
+                                lastPercent = pct ?: -1
                                 emit(
                                     DownloadState.Downloading(
                                         fileName = safeFileName,
                                         progressPercent = pct,
-                                        downloadedBytes = soFar,
-                                        totalBytes = effTotal,
-                                        paused = true
-                                    )
-                                )
-                            }
-                            DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING -> {
-                                val effTotal = if (total > 0) total else chosenAsset.sizeBytes
-                                val pct = CatalogUtils.computeDownloadProgressPercent(soFar, effTotal)
-                                emit(
-                                    DownloadState.Downloading(
-                                        fileName = safeFileName,
-                                        progressPercent = pct,
-                                        downloadedBytes = soFar,
-                                        totalBytes = effTotal,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = effectiveTotal,
                                         paused = false
                                     )
                                 )
                             }
                         }
-                    } ?: run {
-                        emit(DownloadState.Failed("Could not query download progress.", fallbackPage))
-                        return@thread
+
+                        emitProgress(force = true)
+
+                        BufferedInputStream(conn.inputStream, 32 * 1024).use { input ->
+                            FileOutputStream(tempFile, isPartial).use { output ->
+                                val buffer = ByteArray(16 * 1024)
+                                var sawFirstByte = false
+                                while (true) {
+                                    if (handle.cancelFlag.get()) {
+                                        emit(DownloadState.Cancelled)
+                                        return@thread
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    output.write(buffer, 0, read)
+                                    downloaded += read
+                                    if (!sawFirstByte) {
+                                        sawFirstByte = true
+                                        emitProgress(force = true)
+                                    } else {
+                                        emitProgress(force = false)
+                                    }
+                                }
+                                output.flush()
+                            }
+                        }
+                    } finally {
+                        handle.connection = null
+                        conn.disconnect()
                     }
                 }
 
-                val finalFile = downloadedFile ?: targetFile
-                if (!finalFile.exists() || finalFile.length() <= 0L) {
-                    throw IllegalStateException("Downloaded APK file is missing or empty.")
+                if (handle.cancelFlag.get()) {
+                    emit(DownloadState.Cancelled)
+                    return@thread
                 }
+
+                // Verify APK integrity before moving .part -> final .apk
+                emit(DownloadState.Verifying(safeFileName))
+                val fileSize = tempFile.length()
+                val header = ByteArray(4)
+                val headerRead = FileInputStream(tempFile).use { it.read(header) }
+                val headerSlice = if (headerRead > 0) header.copyOf(headerRead) else ByteArray(0)
+                val (basicsOk, basicsErr) = CatalogUtils.verifyApkFileBasics(
+                    fileSize = fileSize,
+                    expectedSize = expectedApiSize,
+                    firstBytes = headerSlice
+                )
+                if (!basicsOk) {
+                    deletePartOnError = true
+                    throw IOException(basicsErr ?: "Downloaded APK verification failed.")
+                }
+
+                val expectedSha = CatalogUtils.parseSha256Digest(chosenAsset.sha256)
+                if (expectedSha.isNotEmpty()) {
+                    val actualSha = computeSha256Hex(tempFile)
+                    if (!CatalogUtils.verifySha256Match(actualSha, expectedSha)) {
+                        deletePartOnError = true
+                        throw IOException("APK checksum mismatch (SHA-256 verification failed). Tap Retry to download cleanly.")
+                    }
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                partFile = null
 
                 val cached = CachedApkInfo(
                     packageName = app.packageName,
                     tag = releaseTag,
                     assetName = safeFileName,
-                    filePath = finalFile.absolutePath,
-                    sizeBytes = finalFile.length(),
+                    filePath = targetFile.absolutePath,
+                    sizeBytes = targetFile.length(),
                     downloadedAtMillis = System.currentTimeMillis()
                 )
                 // Persist cached APK BEFORE opening installer so cancelling the installer keeps it ready!
                 recordCachedApk(appContext, cached)
 
-                val uri = FileProvider.getUriForFile(
-                    appContext,
-                    "${appContext.packageName}.fileprovider",
-                    finalFile
-                )
-                emit(DownloadState.ReadyToInstall(safeFileName, cached))
                 mainHandler.post {
-                    try {
-                        val install = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    launchInstallIntent(
+                        appContext = appContext,
+                        file = targetFile,
+                        displayName = safeFileName,
+                        cached = cached,
+                        fallbackUrl = fallbackPage,
+                        onState = { st ->
+                            globalStateListener?.invoke(app.packageName, st)
+                            onState(st)
                         }
-                        appContext.startActivity(install)
-                    } catch (e: Exception) {
-                        onState(
-                            DownloadState.Failed(
-                                "Could not open package installer: ${e.message ?: "unknown error"}",
-                                fallbackUrl = fallbackPage
-                            )
-                        )
-                    }
+                    )
+                }
+            } catch (e: UnknownHostException) {
+                if (!handle.cancelFlag.get()) {
+                    emit(DownloadState.Failed("No internet connection. Check your network and retry.", fallbackPage))
+                }
+            } catch (e: SocketTimeoutException) {
+                if (!handle.cancelFlag.get()) {
+                    emit(DownloadState.Failed("Connection timed out. Tap Retry to resume.", fallbackPage))
                 }
             } catch (e: Exception) {
-                if (downloadId >= 0L) {
-                    try { dm?.remove(downloadId) } catch (_: Exception) {}
+                if (deletePartOnError) {
+                    try { partFile?.delete() } catch (_: Exception) {}
                 }
-                emit(
-                    DownloadState.Failed(
-                        e.message ?: "Network error while downloading.",
-                        fallbackUrl = "https://github.com/${app.repo}/releases/latest"
+                if (handle.cancelFlag.get()) {
+                    emit(DownloadState.Cancelled)
+                } else {
+                    emit(
+                        DownloadState.Failed(
+                            e.message ?: "Network error while downloading.",
+                            fallbackUrl = fallbackPage
+                        )
                     )
-                )
+                }
             } finally {
-                activeDownloadIds.remove(app.packageName)
-                cancelFlags.remove(app.packageName)
+                handle.connection?.disconnect()
+                handle.connection = null
+                activeDownloads.remove(app.packageName, handle)
             }
         }
     }
 
+    private fun openFollowingRedirects(
+        initialUrl: String,
+        resumeOffset: Long,
+        handle: ActiveDownload
+    ): Pair<HttpURLConnection, Int> {
+        var currentUrl = initialUrl
+        for (hop in 0..MAX_REDIRECTS) {
+            if (handle.cancelFlag.get()) {
+                throw IOException("Download cancelled.")
+            }
+            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                throw IOException("Blocked non-HTTPS download URL.")
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false // Handle manually so headers survive cross-origin hops
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", ACCEPT_APK)
+                setRequestProperty("Accept-Encoding", "identity") // Avoid gzip hiding Content-Length
+                if (resumeOffset > 0L) {
+                    setRequestProperty("Range", "bytes=$resumeOffset-")
+                }
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            handle.connection = conn
+            val code = conn.responseCode
+            if (CatalogUtils.isRedirectStatus(code)) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                handle.connection = null
+                val nextUrl = CatalogUtils.resolveHttpRedirect(currentUrl, location)
+                    ?: throw IOException("Invalid or insecure redirect from server (HTTP $code).")
+                currentUrl = nextUrl
+                continue
+            }
+            return conn to code
+        }
+        throw IOException("Too many redirects while downloading APK.")
+    }
+
+    private fun buildHttpErrorMessage(code: Int, conn: HttpURLConnection): String {
+        return when (code) {
+            403, 429 -> {
+                val waitSec = CatalogUtils.parseRetryAfterSeconds(
+                    retryAfterHeader = conn.getHeaderField("Retry-After"),
+                    resetEpochHeader = conn.getHeaderField("X-RateLimit-Reset"),
+                    nowMillis = System.currentTimeMillis()
+                )
+                if (waitSec != null) {
+                    "Rate limited (HTTP $code). Wait ~${waitSec}s and tap Retry."
+                } else {
+                    "Rate limited (HTTP $code). Please wait a minute and tap Retry."
+                }
+            }
+            404 -> "APK asset not found on server (HTTP 404). Try refreshing release info."
+            in 500..599 -> "Server error (HTTP $code). Tap Retry in a moment."
+            else -> "Download failed (HTTP $code). Tap Retry."
+        }
+    }
+
+    private fun computeSha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n == -1) break
+                digest.update(buf, 0, n)
+            }
+        }
+        val bytes = digest.digest()
+        val chars = CharArray(bytes.size * 2)
+        val hex = "0123456789abcdef"
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = hex[v ushr 4]
+            chars[i * 2 + 1] = hex[v and 0x0F]
+        }
+        return String(chars)
+    }
+
     fun cancelDownload(context: Context, packageName: String) {
-        cancelFlags[packageName]?.set(true)
-        val id = activeDownloadIds.remove(packageName)
-        if (id != null) {
-            val dm = context.applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            try { dm?.remove(id) } catch (_: Exception) {}
+        val handle = activeDownloads.remove(packageName)
+        if (handle != null) {
+            handle.cancelFlag.set(true)
+            thread(name = "openfree-cancel-$packageName") {
+                try { handle.connection?.disconnect() } catch (_: Exception) {}
+            }
         }
         mainHandler.post {
             globalStateListener?.invoke(packageName, DownloadState.Cancelled)
         }
     }
 
-    fun isDownloading(packageName: String): Boolean = activeDownloadIds.containsKey(packageName)
+    fun isDownloading(packageName: String): Boolean = activeDownloads.containsKey(packageName)
 
     fun downloadedApksSizeBytes(context: Context): Long {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return 0L
+        val dir = apkStorageDir(context)
         if (!dir.exists()) return 0L
-        return dir.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", true) }
+        return dir.listFiles()?.filter { it.isFile && (it.name.endsWith(".apk", true) || it.name.endsWith(".part", true)) }
             ?.sumOf { it.length() } ?: 0L
     }
 
     fun clearDownloadedApks(context: Context): Int {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val dir = apkStorageDir(context)
         var removed = 0
-        if (dir != null && dir.exists()) {
-            dir.listFiles()?.filter { it.isFile && it.name.endsWith(".apk", true) }?.forEach {
+        if (dir.exists()) {
+            dir.listFiles()?.filter { it.isFile && (it.name.endsWith(".apk", true) || it.name.endsWith(".part", true)) }?.forEach {
                 if (it.delete()) removed++
             }
         }

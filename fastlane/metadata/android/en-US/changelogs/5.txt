@@ -1,0 +1,2 @@
+- Expanded catalog to 1,295 verified FOSS Android apps across 14 categories with official multi-source support (GitHub, F-Droid, IzzyOnDroid, Codeberg, GitLab).
+- Added real baked GitHub stars and total APK download counts, Most starred / Most downloaded sorting, ETag caching, and Built by Kamal collection (OpenFree Store, VAULTX, Mitra).

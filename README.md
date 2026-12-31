@@ -6,9 +6,29 @@ Discover **1,295 verified free and open-source Android apps** across **14 catego
 
 ## Download
 
-Get the latest APK from the [Releases page](https://github.com/Kamal-628/OpenFree-Store/releases/latest) (`OpenFree-Store-v1.4.1.apk`), then allow installs from your browser/files app when Android asks.
+Get the latest APK from the [Releases page](https://github.com/Kamal-628/OpenFree-Store/releases/latest) (`OpenFree-Store-v1.4.2.apk`), then allow installs from your browser/files app when Android asks.
 
-## What's new in v1.4.1 (Scroll Performance Fix + Original Animations)
+## What's new in v1.4.2 (In-App Self-Update Fix + Signing Setup + IzzyOnDroid Metadata)
+
+- **Root-caused & fixed 0% / `"Unknown size / 15.6 MB"` self-update bug:**
+  - `CatalogUtils.formatBytes(0)` previously returned `"Unknown size"`, so `0` bytes downloaded displayed `"0% • Unknown size / 15.6 MB"`. Fixed with `formatDownloadedBytes` (`"0 B"`) and unified `formatDownloadProgressLine`.
+  - Replaced Android `DownloadManager` (which sends no `User-Agent`/`Accept` headers and can stall in `STATUS_PENDING`/`STATUS_PAUSED` on cross-origin GitHub redirects on Android 16) with a **direct HTTPS streaming `HttpURLConnection` downloader** in `DownloadInstaller.kt`:
+    - Manually follows up to 8 HTTPS-only redirects (`github.com` → `release-assets.githubusercontent.com`) preserving `User-Agent: OpenFree-Store/1.4.2 (Android)` and `Accept` headers.
+    - Supports **HTTP `Range` resume** for interrupted `.part` files (handles `206`, `200`, and `416` cleanly).
+    - Falls back to GitHub API `asset.sizeBytes` when `Content-Length` is missing/`-1`, showing real flowing bytes & %.
+    - Atomic `putIfAbsent` guard prevents duplicate downloads on rapid taps; cancel disconnects immediately.
+    - Clear `HTTP 403`/`429` rate-limit errors with `Retry-After` / `X-RateLimit-Reset` hints and working **Retry** button.
+    - New **`Verifying`** stage validates non-empty file, ZIP APK header (`PK\x03\x04`), expected size, and **SHA-256 digest** (parsed from GitHub API asset `digest` field) before atomically renaming `.part` → `.apk` and launching Android's installer (`ACTION_VIEW` + `FileProvider`).
+- **Original OpenFree animations & v1.4.1 scroll safeguards preserved:** `OpenFreeWaveLoader`, `WavyProgressBar`, `AnimatedCompletionCheck`, GPU `slide + scale + fade` transitions, hero aurora ribbon paused while scrolling, idle ring fast-path, single-IPC package scan, `160 px` icon decode, off-main startup/resume, and 60-item windowed pagination.
+- **Release signing ready (opt-in via GitHub Secrets):** `app/build.gradle.kts` and `.github/workflows/build.yml` automatically build a signed release APK whenever these repository secrets are configured (no keystore or password is ever committed):
+  1. Generate a keystore locally: `keytool -genkeypair -v -keystore openfree-release.jks -alias openfree -keyalg RSA -keysize 2048 -validity 10000`
+  2. Base64-encode it: `base64 -w 0 openfree-release.jks`
+  3. Add 4 secrets in GitHub → Settings → Secrets and variables → Actions: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+  *(Until those secrets are added, CI honestly builds and publishes a debug-signed APK.)*
+- **IzzyOnDroid Fastlane metadata added:** `fastlane/metadata/android/en-US/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/5..7.txt`, and `images/README.md` listing the icon/screenshot specs to supply before submitting).
+- **Honest limitations:** On-device testing of in-app self-update, scrolling, and animations on Android 16 (`arm64-v8a`) has not been done in this VM — please retest on your phone.
+
+## What's in v1.4.1 (Scroll Performance Fix + Original Animations)
 
 Fixes real-device scroll lag reported on Android 16 (`arm64-v8a`) across the **1,295-app** catalog **and** adds original OpenFree animations designed for zero idle/scroll cost (no third-party animation code or assets copied):
 
@@ -24,7 +44,6 @@ Fixes real-device scroll lag reported on Android 16 (`arm64-v8a`) across the **1
   - **Icon decoding & cache wipes fixed:** `160 px` downsample (from `512 px`), `16 MB` LRU cache, fast cached 64-bit hex keys + disk key index, `AtomicBoolean` off-screen cancellation, and no `clearMemoryCache()` on resume.
   - **Off-main startup/resume & windowed pagination:** 639 KB `catalog.json` parse, package scan, and APK reconciliation run off main thread; Home, Categories, and Search paginate 60 apps at a time with near-end auto-load + **Show more** footer while keeping full counts, search, and sorting.
   - **Flattened scrolling rows:** `@Immutable` models, precomputed `metaLine`/`starsLabel`/`downloadsLabel`/`monogram`, cached colors/shapes, no per-row `ShimmerBox`/`pressScale`/`AnimatedHeartButton`/`animateItem()` on the 1,295-app lists; hero aurora and carousel parallax pause while scrolling.
-- **Honest limitations:** No release keystore is configured in the repo, so the APK is debug-signed (`isDebuggable = true`, no R8/minification) and `profileinstaller`/Baseline Profile could not be fetched while Maven Central returned HTTP 429 offline. Please recheck both scroll and animation smoothness directly on your phone — 60fps on device has not been measured in this VM.
 
 ## What's in v1.4.0
 

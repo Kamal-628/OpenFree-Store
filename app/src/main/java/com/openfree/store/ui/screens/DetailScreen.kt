@@ -804,11 +804,12 @@ private fun DownloadStatusSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val sizeLine = buildString {
-                                if (state.progressPercent != null) append("${state.progressPercent}% • ")
-                                append(CatalogUtils.formatBytes(state.downloadedBytes))
-                                if (state.totalBytes > 0) append(" / ${CatalogUtils.formatBytes(state.totalBytes)}")
-                            }
+                            val sizeLine = CatalogUtils.formatDownloadProgressLine(
+                                downloadedBytes = state.downloadedBytes,
+                                totalBytes = state.totalBytes,
+                                progressPercent = state.progressPercent,
+                                paused = state.paused
+                            )
                             Text(sizeLine, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                         }
                         TextButton(onClick = onCancel) {
@@ -820,6 +821,25 @@ private fun DownloadStatusSection(
                         progress = state.progressPercent?.let { it / 100f },
                         paused = state.paused,
                         height = 14.dp
+                    )
+                }
+            }
+        }
+        is DownloadState.Verifying -> {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.accentTeal.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OpenFreeWaveLoader(height = 14.dp)
+                    Text(
+                        "Verifying APK integrity (${state.fileName})...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accentTeal,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }

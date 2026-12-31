@@ -1,0 +1,17 @@
+OpenFree Store is an original, open-source Android app store written in Kotlin and Jetpack Compose.
+
+It indexes 1,295 verified free and open-source Android apps across 14 categories and downloads APKs directly from each developer's official release channel (GitHub Releases, F-Droid, IzzyOnDroid, Codeberg, and GitLab). No ads, no tracking, and no third-party APK mirrors.
+
+Key features:
+- Direct official downloads with cross-origin HTTPS redirect handling, HTTP Range resume, APK header validation, and SHA-256 verification when provided by the release API.
+- Recommended APK auto-selection matching your device ABI and Android API level, plus optional alternate APK picker.
+- Cached APK support so cancelled installs can resume directly without re-downloading.
+- Baked GitHub stars and total APK download counts with ETag caching and rate-limit cooldown backoff.
+- Instant search, category browsing, curated collections, saved favorites, recently viewed apps, and backup/restore JSON export.
+- Original OpenFree animations (Canvas wave loader, wavy active download bar, completion checkmark draw-in, GPU transitions, hero aurora ribbon) designed to stay idle-free and respect reduced motion.
+- Automated CI source verification checks every catalog entry for public repo status, FOSS license, valid APK release, and working icons.
+
+Permissions used:
+- INTERNET / ACCESS_NETWORK_STATE: fetch official release metadata and download APKs (with optional Wi-Fi-only toggle).
+- REQUEST_INSTALL_PACKAGES: launch Android's system package installer for user-chosen APKs.
+- QUERY_ALL_PACKAGES: detect which catalog apps are already installed and check for updates locally.

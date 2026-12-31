@@ -285,16 +285,23 @@ fun AppRow(
                             )
                         }
                         downloadState is DownloadState.Downloading -> {
-                            val label = buildString {
-                                if (downloadState.paused) append("Paused • ")
-                                downloadState.progressPercent?.let { append("$it% • ") }
-                                append(CatalogUtils.formatBytes(downloadState.downloadedBytes))
-                                if (downloadState.totalBytes > 0) append(" / ${CatalogUtils.formatBytes(downloadState.totalBytes)}")
-                            }
+                            val label = CatalogUtils.formatDownloadProgressLine(
+                                downloadedBytes = downloadState.downloadedBytes,
+                                totalBytes = downloadState.totalBytes,
+                                progressPercent = downloadState.progressPercent,
+                                paused = downloadState.paused
+                            )
                             PillBadge(
                                 text = label,
                                 containerColor = if (downloadState.paused) colors.warning.copy(alpha = 0.2f) else colors.accentTeal.copy(alpha = 0.2f),
                                 contentColor = if (downloadState.paused) colors.warning else colors.accentTeal
+                            )
+                        }
+                        downloadState is DownloadState.Verifying -> {
+                            PillBadge(
+                                text = "Verifying...",
+                                containerColor = colors.accentTeal.copy(alpha = 0.2f),
+                                contentColor = colors.accentTeal
                             )
                         }
                         mode == InstallActionMode.InstallCached ||

@@ -123,13 +123,13 @@ fun OpenFreeApp(
 
     var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
     var catalogLoaded by remember { mutableStateOf(false) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.1" }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.4.2" }
     val appVersionCode = remember {
         try {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             PackageInfoCompat.getLongVersionCode(info).toInt()
         } catch (_: Exception) {
-            6
+            7
         }
     }
 

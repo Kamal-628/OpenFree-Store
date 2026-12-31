@@ -36,12 +36,30 @@ jobs:
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
-      - name: Prepare versioned APK
+      - name: Build APK (signed release when secrets configured, else debug)
+        id: build_apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk OpenFree-Store.apk
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected; building signed release APK."
+            export KEYSTORE_PATH="$RUNNER_TEMP/openfree-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            gradle assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
+            cp app/build/outputs/apk/release/app-release.apk OpenFree-Store.apk
+            rm -f "$KEYSTORE_PATH"
+            echo "signing=release-signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release signing secrets configured; building debug-signed APK."
+            gradle assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk OpenFree-Store.apk
+            echo "signing=debug-signed" >> "$GITHUB_OUTPUT"
+          fi
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -52,7 +70,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: OpenFree Store ${{ steps.version.outputs.tag }}
-          body: "OpenFree Store ${{ steps.version.outputs.tag }} — scroll-performance fix + original OpenFree animations (dual-phase Canvas wave loader, wavy active download bar, completion checkmark draw-in, GPU slide/scale tab & Detail transitions, hero aurora ribbon paused while scrolling, idle ring fast-path, single-IPC package scan, 160 px icon decode, off-main startup/resume, 60-item pagination, reduced-motion support). APK is debug-signed (no release keystore in repo); please recheck scroll & animation smoothness on device. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
+          body: "OpenFree Store ${{ steps.version.outputs.tag }} (${{ steps.build_apk.outputs.signing }}) — fixed in-app self-update 0% / Unknown size download bug by replacing DownloadManager with a direct HTTPS streaming downloader (cross-origin redirects, Range resume, API size fallback, ZIP + SHA-256 verification, clear rate-limit errors + retry), plus original OpenFree animations, v1.4.1 scroll safeguards, CI-secrets signing support, and IzzyOnDroid Fastlane metadata. Please retest in-app update, scrolling, and animations on device."
           files: |
             OpenFree-Store-${{ steps.version.outputs.tag }}.apk
             OpenFree-Store.apk

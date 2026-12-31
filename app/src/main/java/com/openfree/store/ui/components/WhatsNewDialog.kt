@@ -21,14 +21,12 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
-        "Original OpenFree animations (Canvas wave loader, wavy download progress bar, completion checkmark draw-in, GPU slide/scale tab & Detail transitions, and hero aurora ribbon) — zero cost when idle and paused while scrolling",
-        "Initial/detail shimmer skeletons & wave loaders with reduced-motion refresh on resume",
-        "Stopped idle download-ring animations: idle rows no longer run continuous frame loops or extra Canvas layers",
-        "Eliminated per-row PackageManager Binder IPC & NameNotFoundException storms with a single startup scan and negative cache",
-        "Downsampled icon decoding to 160 px (down from 512 px), added fast cached hex keys, off-screen load cancellation, and stopped wiping the icon cache on resume",
-        "Added windowed list pagination (60 apps per page with auto-load near the bottom) on Home, Categories, and Search while keeping full counts, sorting, and search",
-        "Moved catalog JSON parsing, installed-app scanning, and cached APK reconciliation off the main thread on startup and resume",
-        "Precomputed row labels, cached colors/shapes, and removed animateItem() on the 1,295-app list (APK remains debug-signed; please recheck scroll & animation smoothness on device)"
+        "Fixed in-app self-update 0% / \"Unknown size\" download bug by replacing Android DownloadManager with a direct HTTPS streaming downloader",
+        "Properly follows GitHub cross-origin redirects with User-Agent/Accept headers, supports HTTP Range resume, uses GitHub API asset size when Content-Length is missing, and handles 403/429 rate limits cleanly with Retry",
+        "Added Verifying stage checking non-empty size, ZIP APK header (PK\\x03\\x04), and SHA-256 digest when provided by GitHub API",
+        "Includes original OpenFree animations (Canvas wave loader, wavy download bar, checkmark draw-in, GPU transitions, hero aurora ribbon) with all v1.4.1 scroll safeguards intact",
+        "Added optional CI-secrets-based release signing config and Fastlane metadata for IzzyOnDroid submission readiness",
+        "Please retest in-app update, scrolling, and animations on your phone"
     )
 
     AlertDialog(

@@ -175,7 +175,7 @@ object CatalogRepository {
             requestMethod = "GET"
             instanceFollowRedirects = true
             setRequestProperty("Accept", accept)
-            setRequestProperty("User-Agent", "OpenFree-Store/1.4")
+            setRequestProperty("User-Agent", "OpenFree-Store/1.4.2 (Android)")
             etagCache[url]?.let { setRequestProperty("If-None-Match", it) }
             connectTimeout = 15_000
             readTimeout = 15_000
@@ -276,13 +276,15 @@ object CatalogRepository {
             val n = a.optString("name").trim()
             val url = a.optString("browser_download_url").trim()
             if (n.endsWith(".apk", ignoreCase = true) && url.isNotEmpty()) {
+                val rawDigest = if (a.isNull("digest")) "" else a.optString("digest", "")
                 rawAssets += ReleaseAsset(
                     name = n,
                     downloadUrl = url,
                     sizeBytes = a.optLong("size", 0L),
                     downloadCount = a.optInt("download_count", 0),
                     score = apkScoreForDevice(n),
-                    isRecommended = false
+                    isRecommended = false,
+                    sha256 = CatalogUtils.parseSha256Digest(rawDigest)
                 )
             }
         }

@@ -55,7 +55,8 @@ data class ReleaseAsset(
     val sizeBytes: Long,
     val downloadCount: Int,
     val score: Int,
-    val isRecommended: Boolean = false
+    val isRecommended: Boolean = false,
+    val sha256: String = ""
 )
 
 @Immutable
@@ -172,6 +173,7 @@ sealed class DownloadState {
         val totalBytes: Long,
         val paused: Boolean = false
     ) : DownloadState()
+    data class Verifying(val fileName: String) : DownloadState()
     data class ReadyToInstall(val fileName: String, val cachedApk: CachedApkInfo? = null) : DownloadState()
     data class NeedsPermission(val message: String) : DownloadState()
     data class Failed(val message: String, val fallbackUrl: String? = null) : DownloadState()

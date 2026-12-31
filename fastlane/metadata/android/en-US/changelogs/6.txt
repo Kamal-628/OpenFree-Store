@@ -1,0 +1,2 @@
+- Fixed scroll jank on large catalog: removed idle progress-ring loops, replaced per-row PackageManager IPC with single startup scan + negative cache, downsampled icons to 160 px, moved startup/resume work off main thread, and added 60-item windowed pagination.
+- Added original OpenFree Canvas wave loader, wavy active download progress bar, completion checkmark draw-in, GPU slide/scale transitions, and hero aurora ribbon paused while scrolling.
