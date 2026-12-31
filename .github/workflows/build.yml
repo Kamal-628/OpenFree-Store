@@ -48,10 +48,10 @@ jobs:
             echo "Release signing secrets detected; building signed release APK."
             export KEYSTORE_PATH="$RUNNER_TEMP/openfree-release.jks"
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
             gradle assembleRelease --stacktrace
             cp app/build/outputs/apk/release/app-release.apk "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
             cp app/build/outputs/apk/release/app-release.apk OpenFree-Store.apk
-            rm -f "$KEYSTORE_PATH"
             echo "signing=release-signed" >> "$GITHUB_OUTPUT"
           else
             echo "No release signing secrets configured; building debug-signed APK."
@@ -60,6 +60,14 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk OpenFree-Store.apk
             echo "signing=debug-signed" >> "$GITHUB_OUTPUT"
           fi
+      - name: Verify APK signing certificate (public fingerprint)
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          echo "Using $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
+      - name: Delete temporary release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/openfree-release.jks"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -70,7 +78,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: OpenFree Store ${{ steps.version.outputs.tag }}
-          body: "OpenFree Store ${{ steps.version.outputs.tag }} (${{ steps.build_apk.outputs.signing }}) — fixed in-app self-update 0% / Unknown size download bug by replacing DownloadManager with a direct HTTPS streaming downloader (cross-origin redirects, Range resume, API size fallback, ZIP + SHA-256 verification, clear rate-limit errors + retry), plus original OpenFree animations, v1.4.1 scroll safeguards, CI-secrets signing support, and IzzyOnDroid Fastlane metadata. Please retest in-app update, scrolling, and animations on device."
+          body: "OpenFree Store ${{ steps.version.outputs.tag }} (${{ steps.build_apk.outputs.signing }}) — permanent RSA 4096 release signing (SHA-256: 44:43:26:A2:D9:D3:C2:EF:30:2F:50:A7:2B:5D:0D:A9:00:4C:88:81:D6:DF:E8:B6:95:8C:AF:ED:44:0D:6C:9B), fixed in-app self-update 0% / Unknown size bug with direct HTTPS downloader + Range resume + SHA-256 verification, original OpenFree animations, v1.4.1 scroll fixes, and IzzyOnDroid Fastlane metadata. One-time migration: existing debug-signed users must uninstall once and install this release-signed build; all future updates install cleanly over old."
           files: |
             OpenFree-Store-${{ steps.version.outputs.tag }}.apk
             OpenFree-Store.apk

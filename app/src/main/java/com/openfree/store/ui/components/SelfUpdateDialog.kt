@@ -43,6 +43,7 @@ fun SelfUpdateDialog(
     val recAsset = release.recommendedAsset
     val hasCachedMatch = cachedApk != null && !CatalogUtils.isNewer(release.tag, cachedApk.tag)
     val isBusy = CatalogUtils.isDownloadActive(downloadState)
+    val installedDebugSigned = remember { DownloadInstaller.isInstalledDebugSigned(context) }
     val notes = remember(release.body) { CatalogUtils.stripMarkdownLite(release.body).take(1200) }
     val dateLabel = remember(release.publishedAt) { CatalogUtils.formatShortDate(release.publishedAt) }
 
@@ -92,6 +93,16 @@ fun SelfUpdateDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted
                     )
+
+                    if (installedDebugSigned) {
+                        StatusBanner(
+                            icon = Icons.Default.WarningAmber,
+                            title = "One-time signing switch",
+                            subtitle = "Your installed copy uses an old debug key. To avoid a PACKAGE CONFLICT with the permanent release key, back up settings, uninstall once, and install ${release.tag}. Future updates will install smoothly over old.",
+                            tint = colors.warning,
+                            containerColor = colors.warning.copy(alpha = 0.14f)
+                        )
+                    }
 
                     recAsset?.let { asset ->
                         Surface(

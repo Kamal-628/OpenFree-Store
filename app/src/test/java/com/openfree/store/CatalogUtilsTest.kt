@@ -658,5 +658,12 @@ class CatalogUtilsTest {
         assertEquals(null, CatalogUtils.signingCertsMatch(setOf("aa"), emptySet()))
         assertEquals(true, CatalogUtils.signingCertsMatch(setOf("AABB"), setOf("aabb")))
         assertEquals(false, CatalogUtils.signingCertsMatch(setOf("debugkey"), setOf("releasekey")))
+
+        // Debug DN detection + pinned release cert format
+        assertTrue(CatalogUtils.isDebugSigningDn("CN=Android Debug,O=Android,C=US"))
+        assertFalse(CatalogUtils.isDebugSigningDn("CN=OpenFree Store,OU=Open Source,O=OpenFree,C=IN"))
+        assertFalse(CatalogUtils.isDebugSigningDn(""))
+        assertEquals(64, CatalogUtils.PINNED_RELEASE_CERT_SHA256.length)
+        assertTrue(CatalogUtils.PINNED_RELEASE_CERT_SHA256.all { it in '0'..'9' || it in 'a'..'f' })
     }
 }

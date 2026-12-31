@@ -21,12 +21,12 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
+        "Permanent RSA 4096 release signing key (SHA-256: 44:43:26:A2:…:6C:9B) — fixes PACKAGE CONFLICT forever after a one-time uninstall of old debug-signed builds",
         "Fixed in-app self-update 0% / \"Unknown size\" download bug by replacing Android DownloadManager with a direct HTTPS streaming downloader",
-        "Properly follows GitHub cross-origin redirects with User-Agent/Accept headers, supports HTTP Range resume, uses GitHub API asset size when Content-Length is missing, and handles 403/429 rate limits cleanly with Retry",
+        "Follows GitHub cross-origin redirects with User-Agent/Accept headers, supports HTTP Range resume, uses GitHub API asset size fallback, and handles 403/429 rate limits cleanly with Retry",
         "Added Verifying stage checking non-empty size, ZIP APK header (PK\\x03\\x04), and SHA-256 digest when provided by GitHub API",
         "Includes original OpenFree animations (Canvas wave loader, wavy download bar, checkmark draw-in, GPU transitions, hero aurora ribbon) with all v1.4.1 scroll safeguards intact",
-        "Added optional CI-secrets-based release signing config and Fastlane metadata for IzzyOnDroid submission readiness",
-        "Please retest in-app update, scrolling, and animations on your phone"
+        "Added signing-mismatch warning, stale .part/.apk cleanup, dependenciesInfo disabled for IzzyOnDroid, and Fastlane metadata"
     )
 
     AlertDialog(

@@ -920,6 +920,16 @@ object CatalogUtils {
         return normInstalled.intersect(normArchive).isNotEmpty()
     }
 
+    /** Public SHA-256 fingerprint of OpenFree Store's permanent RSA 4096 release signing key (v1.4.2+). */
+    const val PINNED_RELEASE_CERT_SHA256 =
+        "444326a2d9d3c2ef302f50a72b5d0da9004c8881d6dfe8b6958cafed440d6c9b"
+
+    /** Returns true if an X.509 certificate subject DN looks like an Android debug keystore. */
+    fun isDebugSigningDn(subjectDn: String?): Boolean {
+        if (subjectDn.isNullOrBlank()) return false
+        return subjectDn.contains("CN=Android Debug", ignoreCase = true)
+    }
+
     /** Sort a catalog list consistently across Home and Search screens. */
     fun sortApps(apps: List<StoreApp>, sort: AppSort): List<StoreApp> = when (sort) {
         AppSort.Featured -> apps.sortedWith(

@@ -204,6 +204,36 @@ object DownloadInstaller {
         }
     }
 
+    /**
+     * Returns true when `packageName` is currently installed with an Android Debug certificate
+     * (so updating to the permanent RSA 4096 release-signed build requires one-time uninstall + reinstall).
+     */
+    @Suppress("DEPRECATION")
+    fun isInstalledDebugSigned(context: Context, packageName: String = context.packageName): Boolean {
+        return try {
+            val pm = context.applicationContext.packageManager
+            val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val pkgInfo = pm.getPackageInfo(packageName, flags)
+            val sigs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val si = pkgInfo.signingInfo ?: return false
+                if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+            } else {
+                pkgInfo.signatures
+            } ?: return false
+            val cf = java.security.cert.CertificateFactory.getInstance("X.509")
+            sigs.any { sig ->
+                val cert = cf.generateCertificate(java.io.ByteArrayInputStream(sig.toByteArray())) as? java.security.cert.X509Certificate
+                CatalogUtils.isDebugSigningDn(cert?.subjectX500Principal?.name)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** Open the Android system installer directly for an already-downloaded cached APK (no re-download). */
     fun installCachedApk(
         context: Context,
