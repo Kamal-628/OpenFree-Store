@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify every app source (trusted open source only)
+      - name: Verify every app source and icon
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/verify_sources.py
@@ -28,21 +28,31 @@ jobs:
           gradle-version: '8.9'
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      - name: Read app version
+        id: version
+        run: |
+          VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk OpenFree-Store.apk
+      - name: Prepare versioned APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "OpenFree-Store-${{ steps.version.outputs.tag }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk OpenFree-Store.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OpenFree-Store-APK
-          path: OpenFree-Store.apk
+          path: OpenFree-Store-${{ steps.version.outputs.tag }}.apk
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: OpenFree Store v1.0.0
-          body: "OpenFree Store - premium open-source Android app store. No spyware, no malware, trusted open source apps only. Download OpenFree-Store.apk and install it. The app detects your CPU architecture and Android version and selects the Recommended version for you."
-          files: OpenFree-Store.apk
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: OpenFree Store ${{ steps.version.outputs.tag }}
+          body: "OpenFree Store ${{ steps.version.outputs.tag }} — verified app icons for all 25 catalog apps, in-app self-update popup, APK download caching with direct Install, curated collections, live GitHub source transparency, and update history. Download OpenFree-Store-${{ steps.version.outputs.tag }}.apk and install it."
+          files: |
+            OpenFree-Store-${{ steps.version.outputs.tag }}.apk
+            OpenFree-Store.apk

@@ -1,10 +1,17 @@
 package com.openfree.store
 
 import com.openfree.store.data.CatalogUtils
+import com.openfree.store.model.CachedApkInfo
+import com.openfree.store.model.DownloadState
+import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.ReleaseAsset
 import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
+import com.openfree.store.model.SelfUpdateDecision
+import com.openfree.store.model.StoreApp
+import com.openfree.store.model.ThemeMode
 import com.openfree.store.model.UpdateHistoryEntry
+import com.openfree.store.model.UserBackupData
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -224,6 +231,10 @@ class CatalogUtilsTest {
             assertTrue("Duplicate packageName: $pkg", seenPkgs.add(pkg))
             assertTrue("Invalid repo slug for $name: $repo", CatalogUtils.validateRepoSlug(repo))
             assertTrue("Invalid hex color for $name: $color", Regex("^#[0-9A-Fa-f]{6}$").matches(color))
+            val iconUrl = obj.optString("iconUrl", "")
+            val avatarUrl = obj.optString("avatarUrl", "")
+            assertTrue("Missing or non-HTTPS iconUrl for $name: $iconUrl", iconUrl.startsWith("https://"))
+            assertTrue("Missing or non-HTTPS avatarUrl for $name: $avatarUrl", avatarUrl.startsWith("https://"))
         }
         // Every curated collection package must exist in catalog.json
         CatalogUtils.curatedCollections.forEach { col ->
@@ -232,5 +243,204 @@ class CatalogUtilsTest {
                 assertTrue("Collection ${col.id} references missing package $pkg", pkg in seenPkgs)
             }
         }
+    }
+
+    @Test
+    fun decideSelfUpdate_coversNewerEqualOlderSkippedSnoozedNoAssetAndManual() {
+        val now = 100_000_000L
+        val asset = ReleaseAsset("OpenFree-Store-v1.3.0.apk", "https://github.com/r/a.apk", 15_000_000L, 10, 100, true)
+        val newerRel = ReleaseInfo("v1.3.0", "1.3.0", "Notes", "2026-12-31T00:00:00Z", "https://github.com/r", listOf(asset))
+        val equalRel = newerRel.copy(tag = "v1.2.0")
+        val olderRel = newerRel.copy(tag = "v1.1.0")
+        val noAssetRel = newerRel.copy(assets = emptyList())
+
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, null, 0L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.ShowPrompt
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", equalRel, null, 0L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.UpToDate
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", olderRel, null, 0L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.UpToDate
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, "v1.3.0", 0L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.Skipped
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, null, now + 3600_000L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.Snoozed
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", noAssetRel, null, 0L, 0L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.NoApkAsset
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, null, 0L, now - 60_000L, now, autoCheckEnabled = true, isManual = false)
+                is SelfUpdateDecision.Throttled
+        )
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, null, 0L, 0L, now, autoCheckEnabled = false, isManual = false)
+                is SelfUpdateDecision.Disabled
+        )
+        // Manual check overrides disabled, throttle, skip, and snooze
+        assertTrue(
+            CatalogUtils.decideSelfUpdate("1.2.0", newerRel, "v1.3.0", now + 99999L, now - 1000L, now, autoCheckEnabled = false, isManual = true)
+                is SelfUpdateDecision.ShowPrompt
+        )
+    }
+
+    @Test
+    fun resolveInstallActionMode_coversAllCacheAndInstallStates() {
+        assertEquals(
+            InstallActionMode.InstallCached,
+            CatalogUtils.resolveInstallActionMode(installedVersion = null, cachedTag = "v1.2.0", cachedFileValid = true, latestTag = "v1.2.0")
+        )
+        assertEquals(
+            InstallActionMode.InstallCachedOrUpdate,
+            CatalogUtils.resolveInstallActionMode(installedVersion = null, cachedTag = "v1.2.0", cachedFileValid = true, latestTag = "v1.3.0")
+        )
+        assertEquals(
+            InstallActionMode.Download,
+            CatalogUtils.resolveInstallActionMode(installedVersion = null, cachedTag = "v1.2.0", cachedFileValid = false, latestTag = "v1.2.0")
+        )
+        assertEquals(
+            InstallActionMode.InstallCachedUpdate,
+            CatalogUtils.resolveInstallActionMode(installedVersion = "1.1.0", cachedTag = "v1.2.0", cachedFileValid = true, latestTag = "v1.2.0")
+        )
+        assertEquals(
+            InstallActionMode.UpdateDownload,
+            CatalogUtils.resolveInstallActionMode(installedVersion = "1.1.0", cachedTag = "v1.1.0", cachedFileValid = true, latestTag = "v1.3.0")
+        )
+        assertEquals(
+            InstallActionMode.OpenInstalled,
+            CatalogUtils.resolveInstallActionMode(installedVersion = "1.3.0", cachedTag = "v1.3.0", cachedFileValid = true, latestTag = "v1.3.0")
+        )
+        assertTrue(CatalogUtils.shouldCleanupCachedApk("1.3.0", "v1.3.0"))
+        assertTrue(CatalogUtils.shouldCleanupCachedApk("1.4.0", "v1.3.0"))
+        assertFalse(CatalogUtils.shouldCleanupCachedApk("1.2.0", "v1.3.0"))
+        assertFalse(CatalogUtils.shouldCleanupCachedApk(null, "v1.3.0"))
+    }
+
+    @Test
+    fun cachedApkSerialization_roundTripsAndHandlesCorruption() {
+        val sample = mapOf(
+            "org.example.app" to CachedApkInfo(
+                packageName = "org.example.app",
+                tag = "v1.3.0",
+                assetName = "app-v1.3.0.apk",
+                filePath = "/storage/app-v1.3.0.apk",
+                sizeBytes = 12345678L,
+                downloadedAtMillis = 1700000000000L
+            )
+        )
+        val json = CatalogUtils.serializeCachedApks(sample)
+        val parsed = CatalogUtils.parseCachedApks(json)
+        assertEquals(1, parsed.size)
+        assertEquals("v1.3.0", parsed["org.example.app"]?.tag)
+        assertEquals(12345678L, parsed["org.example.app"]?.sizeBytes)
+        assertTrue(CatalogUtils.parseCachedApks("invalid-json").isEmpty())
+    }
+
+    @Test
+    fun downloadProgress_computesPercentAndActiveStates() {
+        assertEquals(0, CatalogUtils.computeDownloadProgressPercent(0L, 1000L))
+        assertEquals(50, CatalogUtils.computeDownloadProgressPercent(500L, 1000L))
+        assertEquals(100, CatalogUtils.computeDownloadProgressPercent(1200L, 1000L))
+        assertEquals(0, CatalogUtils.computeDownloadProgressPercent(-50L, 1000L))
+        assertEquals(null, CatalogUtils.computeDownloadProgressPercent(500L, 0L))
+        assertEquals(null, CatalogUtils.computeDownloadProgressPercent(500L, -10L))
+
+        assertTrue(CatalogUtils.isDownloadActive(DownloadState.Resolving("Checking")))
+        assertTrue(CatalogUtils.isDownloadActive(DownloadState.Downloading("a.apk", 42, 42, 100)))
+        assertFalse(CatalogUtils.isDownloadActive(DownloadState.ReadyToInstall("a.apk")))
+        assertFalse(CatalogUtils.isDownloadActive(DownloadState.Failed("err")))
+        assertFalse(CatalogUtils.isDownloadActive(DownloadState.Cancelled))
+        assertFalse(CatalogUtils.isDownloadActive(DownloadState.Idle))
+    }
+
+    @Test
+    fun wifiOnlyCheck_blocksMeteredWhenEnabled() {
+        assertTrue(CatalogUtils.canStartDownloadOnNetwork(wifiOnly = false, isUnmeteredNetwork = false))
+        assertTrue(CatalogUtils.canStartDownloadOnNetwork(wifiOnly = false, isUnmeteredNetwork = true))
+        assertTrue(CatalogUtils.canStartDownloadOnNetwork(wifiOnly = true, isUnmeteredNetwork = true))
+        assertFalse(CatalogUtils.canStartDownloadOnNetwork(wifiOnly = true, isUnmeteredNetwork = false))
+    }
+
+    @Test
+    fun searchHistoryAndRecentlyViewed_deduplicateAndCap() {
+        val sh1 = CatalogUtils.addSearchHistoryItem(emptyList(), "vpn")
+        val sh2 = CatalogUtils.addSearchHistoryItem(sh1, "maps")
+        val sh3 = CatalogUtils.addSearchHistoryItem(sh2, "  VPN  ")
+        assertEquals(listOf("VPN", "maps"), sh3)
+        // Too short (<2 chars) ignored
+        assertEquals(sh3, CatalogUtils.addSearchHistoryItem(sh3, "a"))
+        val cappedSh = (1..15).fold(emptyList<String>()) { acc, i -> CatalogUtils.addSearchHistoryItem(acc, "term$i", maxItems = 10) }
+        assertEquals(10, cappedSh.size)
+        assertEquals("term15", cappedSh.first())
+
+        val rv = (1..12).fold(emptyList<String>()) { acc, i -> CatalogUtils.addRecentlyViewed(acc, "pkg.$i", maxItems = 8) }
+        assertEquals(8, rv.size)
+        assertEquals("pkg.12", rv.first())
+        assertEquals("pkg.5", CatalogUtils.addRecentlyViewed(rv, "pkg.5", maxItems = 8).first())
+    }
+
+    @Test
+    fun findSimilarApps_excludesSelfAndPrefersCategoryThenLicense() {
+        val target = StoreApp("A", "p.a", "o/a", "Security", "d", "GPL-3.0", true, "#000000")
+        val sameCat = StoreApp("B", "p.b", "o/b", "Security", "d", "MIT", false, "#000000")
+        val sameLic = StoreApp("C", "p.c", "o/c", "Media", "d", "GPL-3.0", true, "#000000")
+        val other = StoreApp("D", "p.d", "o/d", "Travel", "d", "Apache-2.0", true, "#000000")
+
+        val similar = CatalogUtils.findSimilarApps(target, listOf(target, other, sameLic, sameCat), limit = 2)
+        assertEquals(listOf("p.b", "p.c"), similar.map { it.packageName })
+    }
+
+    @Test
+    fun offlineReleaseCache_roundTripsAndHandlesCorruption() {
+        val rel = ReleaseInfo(
+            tag = "v2.4.1",
+            releaseName = "Release 2.4.1",
+            body = "Bug fixes",
+            publishedAt = "2026-12-30T10:00:00Z",
+            pageUrl = "https://github.com/org/app/releases/tag/v2.4.1",
+            assets = listOf(ReleaseAsset("app-arm64.apk", "https://github.com/org/app/a.apk", 2048L, 99, 100, true)),
+            fetchedAtMillis = 1700000000000L
+        )
+        val raw = CatalogUtils.serializeReleaseCache(mapOf("org/app" to rel))
+        val parsed = CatalogUtils.parseReleaseCache(raw)
+        assertEquals("v2.4.1", parsed["org/app"]?.tag)
+        assertEquals("app-arm64.apk", parsed["org/app"]?.recommendedAsset?.name)
+        assertTrue(CatalogUtils.parseReleaseCache("{broken").isEmpty())
+    }
+
+    @Test
+    fun userBackupJson_roundTripsAndRejectsInvalidInput() {
+        val original = UserBackupData(
+            version = 1,
+            favorites = setOf("org.schabi.newpipe", "app.organicmaps"),
+            themeMode = ThemeMode.Light,
+            autoCheckUpdates = true,
+            wifiOnlyDownloads = true,
+            searchHistory = listOf("VPN", "Notes"),
+            recentlyViewed = listOf("org.schabi.newpipe"),
+            updateHistory = listOf(UpdateHistoryEntry(1000L, 2, 1, 0, "1 update found", listOf("NewPipe v0.29.4")))
+        )
+        val json = CatalogUtils.exportUserBackupJson(original)
+        val restored = CatalogUtils.parseUserBackupJson(json)
+        assertTrue(restored != null)
+        assertEquals(original.favorites, restored!!.favorites)
+        assertEquals(ThemeMode.Light, restored.themeMode)
+        assertTrue(restored.autoCheckUpdates)
+        assertTrue(restored.wifiOnlyDownloads)
+        assertEquals(original.searchHistory, restored.searchHistory)
+        assertEquals(original.recentlyViewed, restored.recentlyViewed)
+        assertEquals(1, restored.updateHistory.size)
+
+        assertEquals(null, CatalogUtils.parseUserBackupJson("not json"))
+        assertEquals(null, CatalogUtils.parseUserBackupJson("{\"unrelated\": 123}"))
     }
 }

@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -16,8 +15,10 @@ import com.openfree.store.model.StoreApp
 import com.openfree.store.model.SubmissionCheckResult
 import com.openfree.store.model.ThemeMode
 import com.openfree.store.model.UpdateHistoryEntry
+import com.openfree.store.model.UserBackupData
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -29,15 +30,50 @@ object CatalogRepository {
     private const val RELEASE_CACHE_TTL_MS = 10 * 60 * 1000L // 10 minutes
     private const val REPO_CACHE_TTL_MS = 30 * 60 * 1000L // 30 minutes
     private const val PREFS_NAME = "openfree_store_prefs"
+    private const val RELEASE_CACHE_FILE = "release_cache.json"
     private const val KEY_FAVORITES = "favorite_packages"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
     private const val KEY_UPDATE_HISTORY = "update_history_json"
     private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+    private const val KEY_SKIPPED_SELF_UPDATE = "skipped_self_update_tag"
+    private const val KEY_SNOOZED_SELF_UPDATE_UNTIL = "snoozed_self_update_until_ms"
+    private const val KEY_LAST_SELF_CHECK_MS = "last_self_update_check_ms"
+    private const val KEY_WIFI_ONLY = "wifi_only_downloads"
+    private const val KEY_SEARCH_HISTORY = "search_history_json"
+    private const val KEY_RECENTLY_VIEWED = "recently_viewed_json"
+    private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
 
     private val releaseCache = ConcurrentHashMap<String, ReleaseInfo>()
     private val repoHealthCache = ConcurrentHashMap<String, RepoHealth>()
-    private val appIconCache = ConcurrentHashMap<String, Drawable>()
+    @Volatile private var diskCacheLoaded = false
+    @Volatile private var appCacheDir: File? = null
+
+    fun initDiskCache(context: Context) {
+        val dir = context.applicationContext.cacheDir
+        appCacheDir = dir
+        if (!diskCacheLoaded) {
+            diskCacheLoaded = true
+            try {
+                val file = File(dir, RELEASE_CACHE_FILE)
+                if (file.exists()) {
+                    val parsed = CatalogUtils.parseReleaseCache(file.readText())
+                    releaseCache.putAll(parsed)
+                }
+            } catch (_: Exception) {
+                // Ignore corrupt cache file
+            }
+        }
+    }
+
+    private fun persistReleaseCache() {
+        val dir = appCacheDir ?: return
+        try {
+            File(dir, RELEASE_CACHE_FILE).writeText(CatalogUtils.serializeReleaseCache(releaseCache))
+        } catch (_: Exception) {
+            // Non-fatal
+        }
+    }
 
     fun loadCatalog(context: Context): List<StoreApp> = try {
         val text = context.assets.open("catalog.json").bufferedReader().use { it.readText() }
@@ -56,7 +92,9 @@ object CatalogRepository {
                 description = o.optString("description", "").trim(),
                 license = o.optString("license", "Open source").trim(),
                 featured = o.optBoolean("featured", false),
-                color = o.optString("color", "#7C4DFF").trim()
+                color = o.optString("color", "#7C4DFF").trim(),
+                iconUrl = o.optString("iconUrl", "").trim(),
+                avatarUrl = o.optString("avatarUrl", "").trim()
             )
         }
     } catch (_: Exception) {
@@ -69,20 +107,8 @@ object CatalogRepository {
         null
     }
 
-    fun installedAppIcon(context: Context, pkg: String): Drawable? {
-        appIconCache[pkg]?.let { return it }
-        return try {
-            val drawable = context.packageManager.getApplicationIcon(pkg)
-            appIconCache[pkg] = drawable
-            drawable
-        } catch (_: Exception) {
-            appIconCache.remove(pkg)
-            null
-        }
-    }
-
     fun clearIconCache() {
-        appIconCache.clear()
+        AppIconLoader.clearMemoryCache()
     }
 
     fun supportedAbis(): List<String> = Build.SUPPORTED_ABIS?.toList().orEmpty()
@@ -164,7 +190,13 @@ object CatalogRepository {
                 return cached
             }
         }
-        val json = JSONObject(githubGet("https://api.github.com/repos/$repo/releases/latest"))
+        val json = try {
+            JSONObject(githubGet("https://api.github.com/repos/$repo/releases/latest"))
+        } catch (e: Exception) {
+            val stale = releaseCache[repo]
+            if (!forceRefresh && stale != null) return stale
+            throw e
+        }
         val assetsArr = json.optJSONArray("assets") ?: JSONArray()
         val rawAssets = mutableListOf<ReleaseAsset>()
         for (i in 0 until assetsArr.length()) {
@@ -197,6 +229,7 @@ object CatalogRepository {
             fetchedAtMillis = System.currentTimeMillis()
         )
         releaseCache[repo] = info
+        persistReleaseCache()
         return info
     }
 
@@ -222,6 +255,9 @@ object CatalogRepository {
     fun clearReleaseCache() {
         releaseCache.clear()
         repoHealthCache.clear()
+        try {
+            appCacheDir?.let { File(it, RELEASE_CACHE_FILE).delete() }
+        } catch (_: Exception) {}
     }
 
     fun openUrl(context: Context, url: String): Boolean = try {
@@ -335,5 +371,80 @@ object CatalogRepository {
 
     fun clearUpdateHistory(context: Context) {
         prefs(context).edit().remove(KEY_UPDATE_HISTORY).apply()
+    }
+
+    fun loadSkippedSelfUpdateVersion(context: Context): String? =
+        prefs(context).getString(KEY_SKIPPED_SELF_UPDATE, null)?.takeIf { it.isNotBlank() }
+
+    fun saveSkippedSelfUpdateVersion(context: Context, tag: String?) {
+        prefs(context).edit().putString(KEY_SKIPPED_SELF_UPDATE, tag).apply()
+    }
+
+    fun loadSnoozedSelfUpdateUntil(context: Context): Long =
+        prefs(context).getLong(KEY_SNOOZED_SELF_UPDATE_UNTIL, 0L)
+
+    fun saveSnoozedSelfUpdateUntil(context: Context, untilMillis: Long) {
+        prefs(context).edit().putLong(KEY_SNOOZED_SELF_UPDATE_UNTIL, untilMillis).apply()
+    }
+
+    fun loadLastSelfUpdateCheck(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_SELF_CHECK_MS, 0L)
+
+    fun saveLastSelfUpdateCheck(context: Context, millis: Long) {
+        prefs(context).edit().putLong(KEY_LAST_SELF_CHECK_MS, millis).apply()
+    }
+
+    fun loadWifiOnlyDownloads(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WIFI_ONLY, false)
+
+    fun saveWifiOnlyDownloads(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_WIFI_ONLY, enabled).apply()
+    }
+
+    fun loadSearchHistory(context: Context): List<String> =
+        CatalogUtils.parseStringList(prefs(context).getString(KEY_SEARCH_HISTORY, null), maxItems = 10)
+
+    fun saveSearchHistory(context: Context, items: List<String>) {
+        prefs(context).edit().putString(KEY_SEARCH_HISTORY, CatalogUtils.serializeStringList(items)).apply()
+    }
+
+    fun loadRecentlyViewed(context: Context): List<String> =
+        CatalogUtils.parseStringList(prefs(context).getString(KEY_RECENTLY_VIEWED, null), maxItems = 8)
+
+    fun saveRecentlyViewed(context: Context, items: List<String>) {
+        prefs(context).edit().putString(KEY_RECENTLY_VIEWED, CatalogUtils.serializeStringList(items)).apply()
+    }
+
+    fun loadLastSeenVersionCode(context: Context): Int =
+        prefs(context).getInt(KEY_LAST_SEEN_VERSION_CODE, 0)
+
+    fun saveLastSeenVersionCode(context: Context, code: Int) {
+        prefs(context).edit().putInt(KEY_LAST_SEEN_VERSION_CODE, code).apply()
+    }
+
+    fun buildBackupJson(context: Context): String = CatalogUtils.exportUserBackupJson(
+        UserBackupData(
+            favorites = loadFavorites(context),
+            themeMode = loadThemeMode(context),
+            autoCheckUpdates = loadAutoCheckUpdates(context),
+            wifiOnlyDownloads = loadWifiOnlyDownloads(context),
+            searchHistory = loadSearchHistory(context),
+            recentlyViewed = loadRecentlyViewed(context),
+            updateHistory = loadUpdateHistory(context)
+        )
+    )
+
+    fun restoreBackupJson(context: Context, raw: String): UserBackupData? {
+        val parsed = CatalogUtils.parseUserBackupJson(raw) ?: return null
+        prefs(context).edit()
+            .putStringSet(KEY_FAVORITES, parsed.favorites)
+            .putString(KEY_THEME_MODE, parsed.themeMode.name)
+            .putBoolean(KEY_AUTO_CHECK_UPDATES, parsed.autoCheckUpdates)
+            .putBoolean(KEY_WIFI_ONLY, parsed.wifiOnlyDownloads)
+            .putString(KEY_SEARCH_HISTORY, CatalogUtils.serializeStringList(parsed.searchHistory))
+            .putString(KEY_RECENTLY_VIEWED, CatalogUtils.serializeStringList(parsed.recentlyViewed))
+            .putString(KEY_UPDATE_HISTORY, CatalogUtils.serializeUpdateHistory(parsed.updateHistory))
+            .apply()
+        return parsed
     }
 }

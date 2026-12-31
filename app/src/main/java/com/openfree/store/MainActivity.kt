@@ -10,7 +10,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -21,25 +28,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.openfree.store.data.AppIconLoader
 import com.openfree.store.data.CatalogRepository
 import com.openfree.store.data.CatalogUtils
+import com.openfree.store.data.DownloadInstaller
 import com.openfree.store.model.AppSort
+import com.openfree.store.model.DownloadState
+import com.openfree.store.model.InstallActionMode
+import com.openfree.store.model.ReleaseInfo
+import com.openfree.store.model.SelfUpdateDecision
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.Tab
 import com.openfree.store.model.ThemeMode
 import com.openfree.store.model.UpdateHistoryEntry
 import com.openfree.store.model.UpdateState
+import com.openfree.store.ui.components.PopInBadge
+import com.openfree.store.ui.components.SelfUpdateDialog
+import com.openfree.store.ui.components.WhatsNewDialog
+import com.openfree.store.ui.components.rememberAnimationsEnabled
 import com.openfree.store.ui.screens.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 import com.openfree.store.ui.theme.OpenFreeTheme
 import kotlin.concurrent.thread
 
+private const val SELF_REPO = "Kamal-628/OpenFree-Store"
+private const val SNOOZE_DURATION_MS = 24L * 60 * 60 * 1000L // 24 hours
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CatalogRepository.initDiskCache(this)
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
@@ -95,13 +117,36 @@ fun OpenFreeApp(
     val colors = LocalOpenFreeColors.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val animationsEnabled = rememberAnimationsEnabled()
 
     val apps = remember { CatalogRepository.loadCatalog(context) }
-    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.2.0" }
+    val appVersionName = remember { CatalogRepository.installedVersion(context, context.packageName) ?: "1.3.0" }
+    val appVersionCode = remember {
+        try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            PackageInfoCompat.getLongVersionCode(info).toInt()
+        } catch (_: Exception) {
+            4
+        }
+    }
+
+    val selfApp = remember(apps) {
+        apps.firstOrNull { it.packageName == context.packageName } ?: StoreApp(
+            name = "OpenFree Store",
+            packageName = context.packageName,
+            repo = SELF_REPO,
+            category = "Tools",
+            description = "Open-source Android app store powered by GitHub releases.",
+            license = "MIT",
+            featured = true,
+            color = "#7C4DFF"
+        )
+    }
 
     var tab by remember { mutableStateOf(Tab.Home) }
     var selected by remember { mutableStateOf<StoreApp?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showWhatsNew by remember { mutableStateOf(false) }
 
     var homeCategory by remember { mutableStateOf("All") }
     var homeSort by remember { mutableStateOf(AppSort.Featured) }
@@ -109,8 +154,12 @@ fun OpenFreeApp(
 
     var favorites by remember { mutableStateOf(CatalogRepository.loadFavorites(context)) }
     var autoCheckUpdates by remember { mutableStateOf(CatalogRepository.loadAutoCheckUpdates(context)) }
+    var wifiOnlyDownloads by remember { mutableStateOf(CatalogRepository.loadWifiOnlyDownloads(context)) }
+    var searchHistory by remember { mutableStateOf(CatalogRepository.loadSearchHistory(context)) }
+    var recentlyViewed by remember { mutableStateOf(CatalogRepository.loadRecentlyViewed(context)) }
     var updateHistory by remember { mutableStateOf(CatalogRepository.loadUpdateHistory(context)) }
     var refreshKey by remember { mutableIntStateOf(0) }
+
     var installedMap by remember {
         mutableStateOf(
             apps.mapNotNull { app ->
@@ -118,6 +167,10 @@ fun OpenFreeApp(
             }.toMap()
         )
     }
+    var cachedApksMap by remember {
+        mutableStateOf(DownloadInstaller.reconcileCachedApks(context, installedMap))
+    }
+    var downloadStates by remember { mutableStateOf<Map<String, DownloadState>>(emptyMap()) }
     var canInstallPackages by remember {
         mutableStateOf(context.packageManager.canRequestPackageInstalls())
     }
@@ -126,19 +179,87 @@ fun OpenFreeApp(
     var checkingAllUpdates by remember { mutableStateOf(false) }
     var lastCheckedMillis by remember { mutableLongStateOf(CatalogRepository.loadLastUpdateCheck(context)) }
 
+    var checkingSelfUpdate by remember { mutableStateOf(false) }
+    var selfUpdateRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+
+    fun refreshCachedApks() {
+        cachedApksMap = DownloadInstaller.reconcileCachedApks(context, installedMap)
+    }
+
+    fun refreshLocalState() {
+        AppIconLoader.clearMemoryCache()
+        val freshInstalled = apps.mapNotNull { app ->
+            CatalogRepository.installedVersion(context, app.packageName)?.let { app.packageName to it }
+        }.toMap()
+        installedMap = freshInstalled
+        cachedApksMap = DownloadInstaller.reconcileCachedApks(context, freshInstalled)
+        canInstallPackages = context.packageManager.canRequestPackageInstalls()
+        refreshKey++
+    }
+
+    fun openAppDetail(app: StoreApp) {
+        selected = app
+        val updated = CatalogUtils.addRecentlyViewed(recentlyViewed, app.packageName)
+        recentlyViewed = updated
+        CatalogRepository.saveRecentlyViewed(context, updated)
+    }
+
+    fun saveSearch(query: String) {
+        val updated = CatalogUtils.addSearchHistoryItem(searchHistory, query)
+        if (updated != searchHistory) {
+            searchHistory = updated
+            CatalogRepository.saveSearchHistory(context, updated)
+        }
+    }
+
+    fun clearSearchHistory() {
+        searchHistory = emptyList()
+        CatalogRepository.saveSearchHistory(context, emptyList())
+    }
+
+    fun reloadFromBackup() {
+        onThemeChange(CatalogRepository.loadThemeMode(context))
+        favorites = CatalogRepository.loadFavorites(context)
+        autoCheckUpdates = CatalogRepository.loadAutoCheckUpdates(context)
+        wifiOnlyDownloads = CatalogRepository.loadWifiOnlyDownloads(context)
+        searchHistory = CatalogRepository.loadSearchHistory(context)
+        recentlyViewed = CatalogRepository.loadRecentlyViewed(context)
+        updateHistory = CatalogRepository.loadUpdateHistory(context)
+    }
+
+    // Keep download progress rings synchronized across Home, Categories, Search, Updates, and Detail
+    DisposableEffect(Unit) {
+        val listener: (String, DownloadState) -> Unit = { pkg, state ->
+            downloadStates = downloadStates + (pkg to state)
+            if (state is DownloadState.ReadyToInstall) {
+                refreshCachedApks()
+            }
+        }
+        DownloadInstaller.globalStateListener = listener
+        onDispose {
+            if (DownloadInstaller.globalStateListener === listener) {
+                DownloadInstaller.globalStateListener = null
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                CatalogRepository.clearIconCache()
-                installedMap = apps.mapNotNull { app ->
-                    CatalogRepository.installedVersion(context, app.packageName)?.let { app.packageName to it }
-                }.toMap()
-                canInstallPackages = context.packageManager.canRequestPackageInstalls()
-                refreshKey++
+                refreshLocalState()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Show "What's new" once when upgrading from a previous versionCode
+    LaunchedEffect(appVersionCode) {
+        val lastSeen = CatalogRepository.loadLastSeenVersionCode(context)
+        if (lastSeen in 1 until appVersionCode) {
+            showWhatsNew = true
+        }
+        CatalogRepository.saveLastSeenVersionCode(context, appVersionCode)
     }
 
     BackHandler(enabled = selected != null || tab != Tab.Home) {
@@ -160,15 +281,126 @@ fun OpenFreeApp(
         CatalogRepository.saveAutoCheckUpdates(context, enabled)
     }
 
+    fun setWifiOnly(enabled: Boolean) {
+        wifiOnlyDownloads = enabled
+        CatalogRepository.saveWifiOnlyDownloads(context, enabled)
+    }
+
     fun clearHistory() {
         CatalogRepository.clearUpdateHistory(context)
         updateHistory = emptyList()
     }
 
-    fun launchOrOpenAppInfo(app: StoreApp) {
-        if (!CatalogRepository.launchInstalledApp(context, app.packageName)) {
-            Toast.makeText(context, "Opening app details...", Toast.LENGTH_SHORT).show()
-            selected = app
+    fun cancelDownload(packageName: String) {
+        DownloadInstaller.cancelDownload(context, packageName)
+        downloadStates = downloadStates + (packageName to DownloadState.Cancelled)
+    }
+
+    fun handlePrimaryAction(app: StoreApp) {
+        val installedVer = installedMap[app.packageName]
+        val cached = cachedApksMap[app.packageName]
+        val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
+        val latestTag = upd?.release?.tag ?: CatalogRepository.getCachedRelease(app.repo)?.tag
+        val mode = CatalogUtils.resolveInstallActionMode(
+            installedVersion = installedVer,
+            cachedTag = cached?.tag,
+            cachedFileValid = cached != null,
+            latestTag = latestTag
+        )
+        when (mode) {
+            InstallActionMode.InstallCached,
+            InstallActionMode.InstallCachedUpdate,
+            InstallActionMode.InstallCachedOrUpdate -> {
+                if (cached != null) {
+                    DownloadInstaller.installCachedApk(context, app, cached) { st ->
+                        if (st is DownloadState.Failed) {
+                            Toast.makeText(context, st.message, Toast.LENGTH_LONG).show()
+                        }
+                        refreshCachedApks()
+                    }
+                } else {
+                    openAppDetail(app)
+                }
+            }
+            InstallActionMode.OpenInstalled -> {
+                if (!CatalogRepository.launchInstalledApp(context, app.packageName)) {
+                    Toast.makeText(context, "Opening app details...", Toast.LENGTH_SHORT).show()
+                    openAppDetail(app)
+                }
+            }
+            InstallActionMode.UpdateDownload,
+            InstallActionMode.Download -> openAppDetail(app)
+        }
+    }
+
+    fun checkSelfUpdate(isManual: Boolean) {
+        if (checkingSelfUpdate) return
+        val now = System.currentTimeMillis()
+        if (!isManual) {
+            val preCheck = CatalogUtils.decideSelfUpdate(
+                installedVersion = appVersionName,
+                release = null,
+                skippedVersion = CatalogRepository.loadSkippedSelfUpdateVersion(context),
+                snoozedUntilMillis = CatalogRepository.loadSnoozedSelfUpdateUntil(context),
+                lastCheckedMillis = CatalogRepository.loadLastSelfUpdateCheck(context),
+                nowMillis = now,
+                autoCheckEnabled = autoCheckUpdates,
+                isManual = false
+            )
+            if (preCheck is SelfUpdateDecision.Disabled || preCheck is SelfUpdateDecision.Throttled) return
+        }
+
+        checkingSelfUpdate = true
+        thread(name = "openfree-self-update") {
+            val result = try {
+                val rel = CatalogRepository.fetchLatestRelease(SELF_REPO, forceRefresh = isManual)
+                CatalogRepository.saveLastSelfUpdateCheck(context, System.currentTimeMillis())
+                val decision = CatalogUtils.decideSelfUpdate(
+                    installedVersion = appVersionName,
+                    release = rel,
+                    skippedVersion = CatalogRepository.loadSkippedSelfUpdateVersion(context),
+                    snoozedUntilMillis = CatalogRepository.loadSnoozedSelfUpdateUntil(context),
+                    lastCheckedMillis = 0L,
+                    nowMillis = System.currentTimeMillis(),
+                    autoCheckEnabled = autoCheckUpdates,
+                    isManual = isManual
+                )
+                decision to null
+            } catch (e: Exception) {
+                null to (e.message ?: "Could not check for updates.")
+            }
+            mainHandler.post {
+                checkingSelfUpdate = false
+                val (decision, err) = result
+                when (decision) {
+                    is SelfUpdateDecision.ShowPrompt -> {
+                        selfUpdateRelease = decision.release
+                    }
+                    is SelfUpdateDecision.UpToDate -> {
+                        if (isManual) {
+                            Toast.makeText(
+                                context,
+                                "You're up to date (v${decision.installedVersion})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    is SelfUpdateDecision.NoApkAsset -> {
+                        if (isManual) {
+                            Toast.makeText(
+                                context,
+                                "Release ${decision.latestTag} has no APK asset yet.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    else -> {
+                        if (isManual && err != null) {
+                            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -240,10 +472,12 @@ fun OpenFreeApp(
         }
     }
 
-    // Optional startup update check (off by default to preserve GitHub API quota)
     LaunchedEffect(Unit) {
-        if (autoCheckUpdates && installedMap.isNotEmpty()) {
-            checkAllUpdates(forceRefresh = false)
+        if (autoCheckUpdates) {
+            checkSelfUpdate(isManual = false)
+            if (installedMap.isNotEmpty()) {
+                checkAllUpdates(forceRefresh = false)
+            }
         }
     }
 
@@ -251,136 +485,188 @@ fun OpenFreeApp(
         pkg in installedMap && state is UpdateState.UpdateAvailable
     }
 
-    val sel = selected
-    if (sel != null) {
-        Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
-            DetailScreen(
-                app = sel,
-                installedVersion = installedMap[sel.packageName],
-                isFavorite = sel.packageName in favorites,
-                refreshKey = refreshKey,
-                onToggleFavorite = { toggleFavorite(sel.packageName) },
-                onBack = { selected = null }
-            )
-        }
-    } else {
-        Scaffold(
-            containerColor = colors.background,
-            bottomBar = {
-                NavigationBar(
-                    containerColor = colors.navBar,
-                    tonalElevation = 0.dp
-                ) {
-                    val icons = listOf(
-                        Icons.Default.Home,
-                        Icons.Default.GridView,
-                        Icons.Default.Search,
-                        Icons.Default.SystemUpdate,
-                        Icons.Default.AddCircle
-                    )
-                    Tab.entries.forEachIndexed { index, t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = {
-                                if (t == Tab.Updates && updatesCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = colors.accentTeal,
-                                                contentColor = Color(0xFF03231D)
-                                            ) {
-                                                Text(updatesCount.toString())
+    AnimatedContent(
+        targetState = selected,
+        transitionSpec = {
+            if (!animationsEnabled) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else if (targetState != null) {
+                (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(200)) { -it / 8 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(240)) { it / 5 } + fadeOut(tween(180)))
+            }
+        },
+        label = "detailTransition"
+    ) { sel ->
+        if (sel != null) {
+            Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
+                DetailScreen(
+                    app = sel,
+                    allApps = apps,
+                    installedVersion = installedMap[sel.packageName],
+                    cachedApk = cachedApksMap[sel.packageName],
+                    externalDownloadState = downloadStates[sel.packageName],
+                    isFavorite = sel.packageName in favorites,
+                    refreshKey = refreshKey,
+                    onCacheChanged = ::refreshCachedApks,
+                    onToggleFavorite = { toggleFavorite(sel.packageName) },
+                    onOpenApp = ::openAppDetail,
+                    onBack = { selected = null }
+                )
+            }
+        } else {
+            Scaffold(
+                containerColor = colors.background,
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = colors.navBar,
+                        tonalElevation = 0.dp
+                    ) {
+                        val icons = listOf(
+                            Icons.Default.Home,
+                            Icons.Default.GridView,
+                            Icons.Default.Search,
+                            Icons.Default.SystemUpdate,
+                            Icons.Default.AddCircle
+                        )
+                        Tab.entries.forEachIndexed { index, t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = {
+                                    if (t == Tab.Updates) {
+                                        BadgedBox(
+                                            badge = {
+                                                PopInBadge(visible = updatesCount > 0) {
+                                                    Badge(
+                                                        containerColor = colors.accentTeal,
+                                                        contentColor = Color(0xFF03231D)
+                                                    ) {
+                                                        Text(updatesCount.toString())
+                                                    }
+                                                }
                                             }
+                                        ) {
+                                            Icon(icons[index], contentDescription = t.label)
                                         }
-                                    ) {
+                                    } else {
                                         Icon(icons[index], contentDescription = t.label)
                                     }
-                                } else {
-                                    Icon(icons[index], contentDescription = t.label)
-                                }
-                            },
-                            label = { Text(t.label, maxLines = 1) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = colors.accent,
-                                selectedTextColor = colors.accent,
-                                indicatorColor = colors.accent.copy(alpha = 0.16f),
-                                unselectedIconColor = colors.textMuted,
-                                unselectedTextColor = colors.textMuted
+                                },
+                                label = { Text(t.label, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = colors.accent,
+                                    selectedTextColor = colors.accent,
+                                    indicatorColor = colors.accent.copy(alpha = 0.18f),
+                                    unselectedIconColor = colors.textMuted,
+                                    unselectedTextColor = colors.textMuted
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
-        ) { pad ->
-            Box(
-                modifier = Modifier
-                    .padding(pad)
-                    .fillMaxSize()
-            ) {
-                Crossfade(targetState = tab, label = "tabCrossfade") { currentTab ->
-                    when (currentTab) {
-                        Tab.Home -> HomeScreen(
-                            apps = apps,
-                            installedMap = installedMap,
-                            favorites = favorites,
-                            updateStates = updateStates,
-                            updatesCount = updatesCount,
-                            category = homeCategory,
-                            sort = homeSort,
-                            refreshKey = refreshKey,
-                            onCategory = { homeCategory = it },
-                            onSort = { homeSort = it },
-                            onToggleFavorite = ::toggleFavorite,
-                            onOpenSettings = { showSettings = true },
-                            onOpenSearch = { tab = Tab.Search },
-                            onOpenUpdates = { tab = Tab.Updates },
-                            onApp = { selected = it },
-                            onPrimaryAction = ::launchOrOpenAppInfo
-                        )
-                        Tab.Categories -> CategoriesScreen(
-                            apps = apps,
-                            installedMap = installedMap,
-                            favorites = favorites,
-                            updateStates = updateStates,
-                            refreshKey = refreshKey,
-                            onToggleFavorite = ::toggleFavorite,
-                            onApp = { selected = it },
-                            onPrimaryAction = ::launchOrOpenAppInfo
-                        )
-                        Tab.Search -> SearchScreen(
-                            apps = apps,
-                            query = searchQuery,
-                            installedMap = installedMap,
-                            favorites = favorites,
-                            updateStates = updateStates,
-                            refreshKey = refreshKey,
-                            onQueryChange = { searchQuery = it },
-                            onToggleFavorite = ::toggleFavorite,
-                            onApp = { selected = it },
-                            onPrimaryAction = ::launchOrOpenAppInfo
-                        )
-                        Tab.Updates -> UpdatesScreen(
-                            apps = apps,
-                            installedMap = installedMap,
-                            favorites = favorites,
-                            updateStates = updateStates,
-                            updateHistory = updateHistory,
-                            checkingAll = checkingAllUpdates,
-                            lastCheckedMillis = lastCheckedMillis,
-                            autoCheckUpdates = autoCheckUpdates,
-                            canInstallPackages = canInstallPackages,
-                            refreshKey = refreshKey,
-                            onCheckAll = { checkAllUpdates(forceRefresh = true) },
-                            onCheckSingle = { app -> checkSingleUpdate(app, forceRefresh = true) },
-                            onToggleAutoCheck = ::setAutoCheck,
-                            onClearHistory = ::clearHistory,
-                            onToggleFavorite = ::toggleFavorite,
-                            onBrowseHome = { tab = Tab.Home },
-                            onApp = { selected = it },
-                            onPrimaryAction = ::launchOrOpenAppInfo
-                        )
-                        Tab.Submit -> SubmitScreen()
+            ) { pad ->
+                Box(
+                    modifier = Modifier
+                        .padding(pad)
+                        .fillMaxSize()
+                ) {
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            if (!animationsEnabled) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * it / 10 } + fadeIn(tween(200))) togetherWith
+                                    (slideOutHorizontally(tween(180)) { -dir * it / 10 } + fadeOut(tween(150)))
+                            }
+                        },
+                        label = "tabTransition"
+                    ) { currentTab ->
+                        when (currentTab) {
+                            Tab.Home -> HomeScreen(
+                                apps = apps,
+                                installedMap = installedMap,
+                                cachedApksMap = cachedApksMap,
+                                downloadStates = downloadStates,
+                                recentlyViewed = recentlyViewed,
+                                favorites = favorites,
+                                updateStates = updateStates,
+                                updatesCount = updatesCount,
+                                category = homeCategory,
+                                sort = homeSort,
+                                refreshKey = refreshKey,
+                                onCategory = { homeCategory = it },
+                                onSort = { homeSort = it },
+                                onToggleFavorite = ::toggleFavorite,
+                                onOpenSettings = { showSettings = true },
+                                onOpenSearch = { tab = Tab.Search },
+                                onOpenUpdates = { tab = Tab.Updates },
+                                onCancelDownload = ::cancelDownload,
+                                onApp = ::openAppDetail,
+                                onPrimaryAction = ::handlePrimaryAction
+                            )
+                            Tab.Categories -> CategoriesScreen(
+                                apps = apps,
+                                installedMap = installedMap,
+                                cachedApksMap = cachedApksMap,
+                                downloadStates = downloadStates,
+                                favorites = favorites,
+                                updateStates = updateStates,
+                                refreshKey = refreshKey,
+                                onToggleFavorite = ::toggleFavorite,
+                                onCancelDownload = ::cancelDownload,
+                                onApp = ::openAppDetail,
+                                onPrimaryAction = ::handlePrimaryAction
+                            )
+                            Tab.Search -> SearchScreen(
+                                apps = apps,
+                                query = searchQuery,
+                                installedMap = installedMap,
+                                cachedApksMap = cachedApksMap,
+                                downloadStates = downloadStates,
+                                searchHistory = searchHistory,
+                                favorites = favorites,
+                                updateStates = updateStates,
+                                refreshKey = refreshKey,
+                                onQueryChange = { searchQuery = it },
+                                onSaveSearch = ::saveSearch,
+                                onClearSearchHistory = ::clearSearchHistory,
+                                onToggleFavorite = ::toggleFavorite,
+                                onCancelDownload = ::cancelDownload,
+                                onApp = ::openAppDetail,
+                                onPrimaryAction = ::handlePrimaryAction
+                            )
+                            Tab.Updates -> UpdatesScreen(
+                                apps = apps,
+                                installedMap = installedMap,
+                                cachedApksMap = cachedApksMap,
+                                downloadStates = downloadStates,
+                                favorites = favorites,
+                                updateStates = updateStates,
+                                updateHistory = updateHistory,
+                                checkingAll = checkingAllUpdates,
+                                checkingSelfUpdate = checkingSelfUpdate,
+                                lastCheckedMillis = lastCheckedMillis,
+                                autoCheckUpdates = autoCheckUpdates,
+                                canInstallPackages = canInstallPackages,
+                                refreshKey = refreshKey,
+                                onCheckAll = { checkAllUpdates(forceRefresh = true) },
+                                onCheckSelfUpdate = { checkSelfUpdate(isManual = true) },
+                                onCheckSingle = { app -> checkSingleUpdate(app, forceRefresh = true) },
+                                onToggleAutoCheck = ::setAutoCheck,
+                                onClearHistory = ::clearHistory,
+                                onToggleFavorite = ::toggleFavorite,
+                                onCancelDownload = ::cancelDownload,
+                                onBrowseHome = { tab = Tab.Home },
+                                onApp = ::openAppDetail,
+                                onPrimaryAction = ::handlePrimaryAction
+                            )
+                            Tab.Submit -> SubmitScreen()
+                        }
                     }
                 }
             }
@@ -391,14 +677,50 @@ fun OpenFreeApp(
         SettingsSheet(
             themeMode = themeMode,
             autoCheckUpdates = autoCheckUpdates,
+            wifiOnlyDownloads = wifiOnlyDownloads,
+            checkingSelfUpdate = checkingSelfUpdate,
             canInstallPackages = canInstallPackages,
             appVersionName = appVersionName,
             favoritesCount = favorites.size,
+            cachedApksCount = cachedApksMap.size,
             historyCount = updateHistory.size,
             onThemeChange = onThemeChange,
             onToggleAutoCheck = ::setAutoCheck,
+            onToggleWifiOnly = ::setWifiOnly,
+            onCheckSelfUpdate = { checkSelfUpdate(isManual = true) },
+            onOpenWhatsNew = { showSettings = false; showWhatsNew = true },
+            onBackupRestored = ::reloadFromBackup,
+            onApksCleared = ::refreshCachedApks,
             onClearHistory = ::clearHistory,
+            onIconsCleared = { refreshKey++ },
             onDismiss = { showSettings = false }
+        )
+    }
+
+    if (showWhatsNew) {
+        WhatsNewDialog(
+            versionName = appVersionName,
+            onDismiss = { showWhatsNew = false }
+        )
+    }
+
+    val pendingSelfUpdate = selfUpdateRelease
+    if (pendingSelfUpdate != null) {
+        SelfUpdateDialog(
+            selfApp = selfApp,
+            installedVersion = appVersionName,
+            release = pendingSelfUpdate,
+            cachedApk = cachedApksMap[selfApp.packageName],
+            onCachedUpdated = ::refreshCachedApks,
+            onLater = {
+                CatalogRepository.saveSnoozedSelfUpdateUntil(context, System.currentTimeMillis() + SNOOZE_DURATION_MS)
+                selfUpdateRelease = null
+            },
+            onSkipVersion = { tag ->
+                CatalogRepository.saveSkippedSelfUpdateVersion(context, tag)
+                selfUpdateRelease = null
+            },
+            onDismiss = { selfUpdateRelease = null }
         )
     }
 }

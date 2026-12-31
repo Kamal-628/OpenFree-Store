@@ -29,11 +29,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
-import com.openfree.store.data.CatalogRepository
+import com.openfree.store.data.AppIconLoader
+import com.openfree.store.data.CatalogUtils
+import com.openfree.store.model.CachedApkInfo
+import com.openfree.store.model.DownloadState
+import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.StoreApp
 import com.openfree.store.ui.theme.LocalOpenFreeColors
 
@@ -77,26 +82,38 @@ fun AppIcon(
     val context = LocalContext.current
     val colors = LocalOpenFreeColors.current
     val base = appBrandColor(app, colors.accent)
-    val installedBitmap = remember(app.packageName, refreshKey) {
-        try {
-            CatalogRepository.installedAppIcon(context, app.packageName)?.toBitmap()?.asImageBitmap()
-        } catch (_: Exception) {
-            null
+    val shape = RoundedCornerShape(cornerRadius)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    var bitmap by remember(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
+        mutableStateOf(AppIconLoader.getCachedBitmap(context, app, sizePx = 192)?.asImageBitmap())
+    }
+
+    LaunchedEffect(app.packageName, app.iconUrl, app.avatarUrl, refreshKey) {
+        if (bitmap == null) {
+            AppIconLoader.loadRemoteIconAsync(context, app) { loaded ->
+                if (loaded != null) {
+                    val img = loaded.asImageBitmap()
+                    mainHandler.post { bitmap = img }
+                }
+            }
         }
     }
 
-    val shape = RoundedCornerShape(cornerRadius)
-    if (installedBitmap != null) {
+    val currentBmp = bitmap
+    if (currentBmp != null) {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .border(0.75.dp, colors.cardBorder, shape)
+                .background(if (colors.isDark) Color(0xFF1F1F30) else Color(0xFFFFFFFF))
+                .border(0.75.dp, colors.cardBorder, shape),
+            contentAlignment = Alignment.Center
         ) {
             Image(
-                bitmap = installedBitmap,
+                bitmap = currentBmp,
                 contentDescription = "${app.name} icon",
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -132,31 +149,58 @@ fun AppRow(
     isFavorite: Boolean,
     updateTag: String? = null,
     knownLatestTag: String? = null,
+    cachedApk: CachedApkInfo? = null,
+    downloadState: DownloadState = DownloadState.Idle,
     refreshKey: Int = 0,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
+    onCancelDownload: (() -> Unit)? = null,
     onPrimaryAction: () -> Unit = onClick
 ) {
     val colors = LocalOpenFreeColors.current
-    val isInstalled = installedVersion != null
-    val hasUpdate = !updateTag.isNullOrBlank()
+    val effectiveLatest = updateTag ?: knownLatestTag
+    val isDownloading = CatalogUtils.isDownloadActive(downloadState)
+    val mode = CatalogUtils.resolveInstallActionMode(
+        installedVersion = installedVersion,
+        cachedTag = cachedApk?.tag,
+        cachedFileValid = cachedApk != null,
+        latestTag = effectiveLatest
+    )
     val catTint = categoryColor(app.category, colors.accent)
+    val isHighlighted = isDownloading ||
+        mode == InstallActionMode.UpdateDownload ||
+        mode == InstallActionMode.InstallCached ||
+        mode == InstallActionMode.InstallCachedUpdate ||
+        mode == InstallActionMode.InstallCachedOrUpdate
 
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(20.dp),
         color = colors.surface,
-        border = BorderStroke(1.dp, if (hasUpdate) colors.accentTeal.copy(alpha = 0.6f) else colors.cardBorder),
+        border = BorderStroke(1.dp, if (isHighlighted) colors.accentTeal.copy(alpha = 0.6f) else colors.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
+            .pressScale(interactionSource, pressedScale = 0.985f)
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(app = app, size = 54.dp, refreshKey = refreshKey)
-            Spacer(Modifier.width(12.dp))
+            DownloadProgressRingFrame(
+                state = downloadState,
+                ringSize = 62.dp,
+                strokeWidth = 3.dp
+            ) {
+                AppIcon(
+                    app = app,
+                    size = if (isDownloading || downloadState is DownloadState.ReadyToInstall || downloadState is DownloadState.Failed) 50.dp else 54.dp,
+                    refreshKey = refreshKey
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -200,23 +244,52 @@ fun AppRow(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     when {
-                        hasUpdate -> {
+                        downloadState is DownloadState.Resolving -> {
                             PillBadge(
-                                text = "Update → $updateTag",
+                                text = "Connecting...",
+                                containerColor = colors.accent.copy(alpha = 0.2f),
+                                contentColor = colors.accent
+                            )
+                        }
+                        downloadState is DownloadState.Downloading -> {
+                            val label = buildString {
+                                if (downloadState.paused) append("Paused • ")
+                                downloadState.progressPercent?.let { append("$it% • ") }
+                                append(CatalogUtils.formatBytes(downloadState.downloadedBytes))
+                                if (downloadState.totalBytes > 0) append(" / ${CatalogUtils.formatBytes(downloadState.totalBytes)}")
+                            }
+                            PillBadge(
+                                text = label,
+                                containerColor = if (downloadState.paused) colors.warning.copy(alpha = 0.2f) else colors.accentTeal.copy(alpha = 0.2f),
+                                contentColor = if (downloadState.paused) colors.warning else colors.accentTeal
+                            )
+                        }
+                        mode == InstallActionMode.InstallCached ||
+                            mode == InstallActionMode.InstallCachedUpdate ||
+                            mode == InstallActionMode.InstallCachedOrUpdate -> {
+                            PillBadge(
+                                text = "Downloaded ${cachedApk?.tag.orEmpty()} • ${CatalogUtils.formatBytes(cachedApk?.sizeBytes ?: 0L)}",
                                 containerColor = colors.accentTeal.copy(alpha = 0.22f),
                                 contentColor = colors.accentTeal
                             )
                         }
-                        isInstalled -> {
+                        mode == InstallActionMode.UpdateDownload -> {
                             PillBadge(
-                                text = "Installed $installedVersion",
+                                text = "Update → ${effectiveLatest.orEmpty()}",
+                                containerColor = colors.accentTeal.copy(alpha = 0.22f),
+                                contentColor = colors.accentTeal
+                            )
+                        }
+                        mode == InstallActionMode.OpenInstalled -> {
+                            PillBadge(
+                                text = "Installed ${installedVersion.orEmpty()}",
                                 containerColor = colors.accentTeal.copy(alpha = 0.14f),
                                 contentColor = colors.accentTeal
                             )
                         }
-                        !knownLatestTag.isNullOrBlank() -> {
+                        !effectiveLatest.isNullOrBlank() -> {
                             PillBadge(
-                                text = "Recommended $knownLatestTag",
+                                text = "Recommended $effectiveLatest",
                                 containerColor = colors.accent.copy(alpha = 0.16f),
                                 contentColor = colors.accent
                             )
@@ -233,46 +306,71 @@ fun AppRow(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .semantics {
-                            contentDescription = if (isFavorite) "Remove ${app.name} from saved" else "Save ${app.name}"
-                        }
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (isFavorite) Color(0xFFFF5C8A) else colors.textMuted,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                AnimatedHeartButton(
+                    isFavorite = isFavorite,
+                    label = if (isFavorite) "Remove ${app.name} from saved" else "Save ${app.name}",
+                    onClick = onToggleFavorite
+                )
                 Spacer(Modifier.height(2.dp))
-                val actionBg = when {
-                    hasUpdate -> colors.accentTeal
-                    isInstalled -> colors.surfaceElevated
-                    else -> colors.accent
-                }
-                val actionFg = when {
-                    hasUpdate -> if (colors.isDark) Color(0xFF03231D) else Color.White
-                    isInstalled -> colors.textPrimary
-                    else -> colors.onAccent
-                }
-                val actionText = when {
-                    hasUpdate -> "Update"
-                    isInstalled -> "Open"
-                    else -> "Get"
-                }
-                Button(
-                    onClick = onPrimaryAction,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = actionBg, contentColor = actionFg),
-                    border = if (isInstalled && !hasUpdate) BorderStroke(1.dp, colors.cardBorder) else null,
-                    modifier = Modifier.heightIn(min = 36.dp)
-                ) {
-                    Text(actionText, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp)
+                if (isDownloading) {
+                    OutlinedButton(
+                        onClick = { onCancelDownload?.invoke() ?: onClick() },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, colors.accentTeal.copy(alpha = 0.55f)),
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        CompactDownloadRing(
+                            state = downloadState,
+                            size = 16.dp,
+                            strokeWidth = 2.dp,
+                            activeColor = colors.accentTeal,
+                            trackColor = colors.cardBorder
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        val pct = (downloadState as? DownloadState.Downloading)?.progressPercent
+                        Text(
+                            text = if (pct != null) "$pct%" else "×",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontSize = 12.sp,
+                            color = colors.accentTeal
+                        )
+                    }
+                } else {
+                    val (actionText, actionBg, actionFg) = when (mode) {
+                        InstallActionMode.InstallCached,
+                        InstallActionMode.InstallCachedUpdate,
+                        InstallActionMode.InstallCachedOrUpdate -> Triple(
+                            "Install",
+                            colors.accentTeal,
+                            if (colors.isDark) Color(0xFF03231D) else Color.White
+                        )
+                        InstallActionMode.UpdateDownload -> Triple(
+                            "Update",
+                            colors.accentTeal,
+                            if (colors.isDark) Color(0xFF03231D) else Color.White
+                        )
+                        InstallActionMode.OpenInstalled -> Triple(
+                            "Open",
+                            colors.surfaceElevated,
+                            colors.textPrimary
+                        )
+                        InstallActionMode.Download -> Triple(
+                            "Get",
+                            colors.accent,
+                            colors.onAccent
+                        )
+                    }
+                    Button(
+                        onClick = onPrimaryAction,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = actionBg, contentColor = actionFg),
+                        border = if (mode == InstallActionMode.OpenInstalled) BorderStroke(1.dp, colors.cardBorder) else null,
+                        modifier = Modifier.heightIn(min = 36.dp)
+                    ) {
+                        Text(actionText, style = MaterialTheme.typography.labelLarge, fontSize = 13.sp)
+                    }
                 }
             }
         }

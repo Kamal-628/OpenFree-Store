@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -32,9 +34,10 @@ import androidx.compose.ui.unit.sp
 import com.openfree.store.data.CatalogRepository
 import com.openfree.store.data.CatalogUtils
 import com.openfree.store.data.DownloadInstaller
+import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.DownloadState
+import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.ReleaseAsset
-import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
 import com.openfree.store.model.StoreApp
 import com.openfree.store.ui.components.*
@@ -44,10 +47,15 @@ import kotlin.concurrent.thread
 @Composable
 fun DetailScreen(
     app: StoreApp,
+    allApps: List<StoreApp>,
     installedVersion: String?,
+    cachedApk: CachedApkInfo?,
+    externalDownloadState: DownloadState?,
     isFavorite: Boolean,
     refreshKey: Int,
+    onCacheChanged: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenApp: (StoreApp) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -62,7 +70,9 @@ fun DetailScreen(
     var selectedAsset by remember(app.repo) { mutableStateOf(release?.recommendedAsset) }
     var showAllAssets by remember { mutableStateOf(false) }
     var showNotes by remember { mutableStateOf(false) }
-    var downloadState by remember(app.packageName) { mutableStateOf<DownloadState>(DownloadState.Idle) }
+    var localDownloadState by remember(app.packageName) { mutableStateOf<DownloadState>(DownloadState.Idle) }
+    val downloadState = externalDownloadState ?: localDownloadState
+    val similarApps = remember(app.packageName, allApps) { CatalogUtils.findSimilarApps(app, allApps, limit = 6) }
 
     fun loadDetails(forceRefresh: Boolean) {
         loadingRelease = true
@@ -97,7 +107,7 @@ fun DetailScreen(
 
     val isInstalled = installedVersion != null
     val hasUpdate = release != null && installedVersion != null && CatalogUtils.isNewer(release!!.tag, installedVersion)
-    val isBusy = downloadState is DownloadState.Resolving || downloadState is DownloadState.Downloading
+    val isBusy = CatalogUtils.isDownloadActive(downloadState)
     val activeAsset = selectedAsset ?: release?.recommendedAsset
     val downloadHost = activeAsset?.let { CatalogUtils.extractDownloadHost(it.downloadUrl) } ?: "github.com"
 
@@ -113,7 +123,7 @@ fun DetailScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            brandColor.copy(alpha = if (colors.isDark) 0.76f else 0.92f),
+                            brandColor.copy(alpha = if (colors.isDark) 0.78f else 0.94f),
                             if (colors.isDark) colors.background else brandColor.copy(alpha = 0.72f)
                         )
                     )
@@ -131,13 +141,15 @@ fun DetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                     Row {
-                        IconButton(onClick = onToggleFavorite) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                                contentDescription = if (isFavorite) "Remove from saved" else "Save app",
-                                tint = if (isFavorite) Color(0xFFFF85A8) else Color.White
-                            )
-                        }
+                        AnimatedHeartButton(
+                            isFavorite = isFavorite,
+                            label = if (isFavorite) "Remove from saved" else "Save app",
+                            tintActive = Color(0xFFFF85A8),
+                            tintInactive = Color.White,
+                            size = 44.dp,
+                            iconSize = 22.dp,
+                            onClick = onToggleFavorite
+                        )
                         IconButton(onClick = { CatalogRepository.shareApp(context, app) }) {
                             Icon(Icons.Default.Share, contentDescription = "Share ${app.name}", tint = Color.White)
                         }
@@ -147,8 +159,14 @@ fun DetailScreen(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AppIcon(app = app, size = 80.dp, cornerRadius = 22.dp, refreshKey = refreshKey)
-                    Spacer(Modifier.width(16.dp))
+                    DownloadProgressRingFrame(
+                        state = downloadState,
+                        ringSize = 94.dp,
+                        strokeWidth = 4.dp
+                    ) {
+                        AppIcon(app = app, size = 80.dp, cornerRadius = 22.dp, refreshKey = refreshKey)
+                    }
+                    Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -260,45 +278,156 @@ fun DetailScreen(
                 Spacer(Modifier.height(10.dp))
             }
 
+            // Cached APK Ready to Install Card (no re-download!)
+            val actionMode = CatalogUtils.resolveInstallActionMode(
+                installedVersion = installedVersion,
+                cachedTag = cachedApk?.tag,
+                cachedFileValid = cachedApk != null,
+                latestTag = release?.tag
+            )
+            if (cachedApk != null && (
+                    actionMode == InstallActionMode.InstallCached ||
+                        actionMode == InstallActionMode.InstallCachedUpdate ||
+                        actionMode == InstallActionMode.InstallCachedOrUpdate
+                    )
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.trustBg,
+                    border = BorderStroke(1.5.dp, colors.accentTeal.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.InstallMobile, null, tint = colors.accentTeal, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Downloaded APK ready (${cachedApk.tag})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.trustTitle
+                                )
+                                Text(
+                                    text = "${cachedApk.assetName} • ${CatalogUtils.formatBytes(cachedApk.sizeBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.trustSubtitle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    DownloadInstaller.deleteCachedApk(context, app.packageName)
+                                    onCacheChanged()
+                                    Toast.makeText(context, "Cached APK deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete cached APK", tint = colors.error)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                DownloadInstaller.installCachedApk(context, app, cachedApk) { st ->
+                                    localDownloadState = st
+                                    onCacheChanged()
+                                }
+                            },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentTeal,
+                                contentColor = if (colors.isDark) Color(0xFF04221D) else Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Default.InstallMobile, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Install downloaded APK (${cachedApk.tag})", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             val primaryDownloadLabel = when {
                 isBusy -> "Downloading..."
                 activeAsset != null && !activeAsset.isRecommended -> "Download selected APK"
+                actionMode == InstallActionMode.InstallCachedOrUpdate && release != null ->
+                    "Download newer ${release!!.tag} (Recommended)"
                 hasUpdate -> "Update to ${release!!.tag} (Recommended)"
+                cachedApk != null && release != null && !CatalogUtils.isNewer(release!!.tag, cachedApk.tag) ->
+                    "Re-download ${release!!.tag}"
                 isInstalled -> "Reinstall Recommended version"
                 release != null -> "Download ${release!!.tag} (Recommended)"
                 else -> "Download Recommended version"
             }
-            Button(
-                onClick = {
-                    DownloadInstaller.downloadAndInstall(
-                        context = context,
-                        app = app,
-                        preferredAsset = activeAsset
-                    ) { downloadState = it }
-                },
-                enabled = !isBusy,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (hasUpdate) colors.accentTeal else colors.accent,
-                    contentColor = if (hasUpdate && colors.isDark) Color(0xFF04221D) else Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-            ) {
-                Icon(Icons.Default.Download, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(primaryDownloadLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (cachedApk != null && actionMode != InstallActionMode.InstallCachedOrUpdate && !hasUpdate) {
+                OutlinedButton(
+                    onClick = {
+                        DownloadInstaller.downloadAndInstall(
+                            context = context,
+                            app = app,
+                            preferredAsset = activeAsset,
+                            knownReleaseTag = release?.tag
+                        ) { st ->
+                            localDownloadState = st
+                            if (st is DownloadState.ReadyToInstall) onCacheChanged()
+                        }
+                    },
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(primaryDownloadLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        DownloadInstaller.downloadAndInstall(
+                            context = context,
+                            app = app,
+                            preferredAsset = activeAsset,
+                            knownReleaseTag = release?.tag
+                        ) { st ->
+                            localDownloadState = st
+                            if (st is DownloadState.ReadyToInstall) onCacheChanged()
+                        }
+                    },
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (hasUpdate) colors.accentTeal else colors.accent,
+                        contentColor = if (hasUpdate && colors.isDark) Color(0xFF04221D) else Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(primaryDownloadLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
 
             DownloadStatusSection(
                 state = downloadState,
                 onCancel = {
                     DownloadInstaller.cancelDownload(context, app.packageName)
-                    downloadState = DownloadState.Cancelled
+                    localDownloadState = DownloadState.Cancelled
                 },
                 onRetry = {
-                    DownloadInstaller.downloadAndInstall(context, app, activeAsset) { downloadState = it }
+                    DownloadInstaller.downloadAndInstall(
+                        context = context,
+                        app = app,
+                        preferredAsset = activeAsset,
+                        knownReleaseTag = release?.tag
+                    ) { st ->
+                        localDownloadState = st
+                        if (st is DownloadState.ReadyToInstall) onCacheChanged()
+                    }
                 },
                 onOpenFallback = { url -> CatalogRepository.openUrl(context, url) }
             )
@@ -356,11 +485,7 @@ fun DetailScreen(
                     Spacer(Modifier.height(12.dp))
                     when {
                         loadingRelease -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text("Fetching latest GitHub release...", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
-                            }
+                            ReleaseSkeletonCard()
                         }
                         releaseError != null -> {
                             StatusBanner(
@@ -552,6 +677,35 @@ fun DetailScreen(
 
             Spacer(Modifier.height(14.dp))
             TrustBadge()
+
+            if (similarApps.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                SectionTitle(
+                    text = "Similar apps",
+                    subtitle = "More verified open-source apps you might like",
+                    modifier = Modifier.padding(horizontal = 0.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(similarApps, key = { "sim_${it.packageName}" }) { sim ->
+                        Surface(
+                            onClick = { onOpenApp(sim) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.width(136.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                AppIcon(app = sim, size = 48.dp, cornerRadius = 14.dp, refreshKey = refreshKey)
+                                Spacer(Modifier.height(8.dp))
+                                Text(sim.name, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sim.category, style = MaterialTheme.typography.labelSmall, color = colors.textMuted, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(28.dp))
         }
     }
@@ -575,7 +729,7 @@ private fun DownloadStatusSection(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CompactDownloadRing(state = state, size = 18.dp, strokeWidth = 2.5.dp, activeColor = colors.accent, trackColor = colors.cardBorder)
                     Spacer(Modifier.width(10.dp))
                     Text(state.message, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
                 }
@@ -586,11 +740,13 @@ private fun DownloadStatusSection(
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = colors.surfaceElevated,
-                border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, colors.accentTeal.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        CompactDownloadRing(state = state, size = 24.dp, strokeWidth = 3.dp, activeColor = if (state.paused) colors.warning else colors.accentTeal, trackColor = colors.cardBorder)
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (state.paused) "Download paused" else "Downloading ${state.fileName}",

@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.openfree.store.model.AppSort
+import com.openfree.store.model.CachedApkInfo
+import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.AppRow
@@ -29,22 +31,28 @@ fun SearchScreen(
     apps: List<StoreApp>,
     query: String,
     installedMap: Map<String, String>,
+    cachedApksMap: Map<String, CachedApkInfo>,
+    downloadStates: Map<String, DownloadState>,
+    searchHistory: List<String>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
     refreshKey: Int,
     onQueryChange: (String) -> Unit,
+    onSaveSearch: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onCancelDownload: (String) -> Unit,
     onApp: (StoreApp) -> Unit,
     onPrimaryAction: (StoreApp) -> Unit
 ) {
     val colors = LocalOpenFreeColors.current
-    var filterMode by remember { mutableStateOf("All") } // All, Installed, Saved
+    var filterMode by remember { mutableStateOf("All") } // All, Downloaded, Installed, Saved
     var licenseFilter by remember { mutableStateOf("All") }
     var sort by remember { mutableStateOf(AppSort.Featured) }
 
     val licenses = remember(apps) { listOf("All") + apps.map { it.license }.distinct().sorted() }
 
-    val results = remember(apps, query, filterMode, licenseFilter, sort, installedMap, favorites) {
+    val results = remember(apps, query, filterMode, licenseFilter, sort, installedMap, cachedApksMap, favorites) {
         val q = query.trim()
         val matched = apps.filter { app ->
             val matchesQuery = q.isEmpty() ||
@@ -55,6 +63,7 @@ fun SearchScreen(
                 app.packageName.contains(q, ignoreCase = true) ||
                 app.license.contains(q, ignoreCase = true)
             val matchesFilter = when (filterMode) {
+                "Downloaded" -> app.packageName in cachedApksMap
                 "Installed" -> app.packageName in installedMap
                 "Saved" -> app.packageName in favorites
                 else -> true
@@ -105,6 +114,42 @@ fun SearchScreen(
             )
         }
 
+        if (query.isBlank() && searchHistory.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Recent searches", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                    TextButton(
+                        onClick = onClearSearchHistory,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text("Clear", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    searchHistory.forEach { term ->
+                        AssistChip(
+                            onClick = { onQueryChange(term) },
+                            label = { Text(term) },
+                            leadingIcon = { Icon(Icons.Default.History, null, modifier = Modifier.size(16.dp)) },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (query.isBlank()) {
             item {
                 Spacer(Modifier.height(10.dp))
@@ -116,7 +161,10 @@ fun SearchScreen(
                 ) {
                     suggestedQueries.forEach { suggestion ->
                         SuggestionChip(
-                            onClick = { onQueryChange(suggestion) },
+                            onClick = {
+                                onQueryChange(suggestion)
+                                onSaveSearch(suggestion)
+                            },
                             label = { Text(suggestion) },
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -134,7 +182,7 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("All", "Installed", "Saved").forEach { mode ->
+                listOf("All", "Downloaded", "Installed", "Saved").forEach { mode ->
                     FilterChip(
                         selected = filterMode == mode,
                         onClick = { filterMode = mode },
@@ -211,11 +259,18 @@ fun SearchScreen(
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
                     knownLatestTag = knownLatestTag,
+                    cachedApk = cachedApksMap[app.packageName],
+                    downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
-                    onClick = { onApp(app) },
+                    onClick = {
+                        if (query.trim().length >= 2) onSaveSearch(query)
+                        onApp(app)
+                    },
+                    onCancelDownload = { onCancelDownload(app.packageName) },
                     onPrimaryAction = {
-                        if (upd == null && app.packageName in installedMap) onPrimaryAction(app) else onApp(app)
+                        if (query.trim().length >= 2) onSaveSearch(query)
+                        onPrimaryAction(app)
                     }
                 )
             }

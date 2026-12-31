@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openfree.store.data.CatalogRepository
 import com.openfree.store.data.CatalogUtils
+import com.openfree.store.model.CachedApkInfo
+import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.UpdateHistoryEntry
 import com.openfree.store.model.UpdateState
@@ -35,19 +37,24 @@ import java.util.Date
 fun UpdatesScreen(
     apps: List<StoreApp>,
     installedMap: Map<String, String>,
+    cachedApksMap: Map<String, CachedApkInfo>,
+    downloadStates: Map<String, DownloadState>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
     updateHistory: List<UpdateHistoryEntry>,
     checkingAll: Boolean,
+    checkingSelfUpdate: Boolean,
     lastCheckedMillis: Long,
     autoCheckUpdates: Boolean,
     canInstallPackages: Boolean,
     refreshKey: Int,
     onCheckAll: () -> Unit,
+    onCheckSelfUpdate: () -> Unit,
     onCheckSingle: (StoreApp) -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onCancelDownload: (String) -> Unit,
     onBrowseHome: () -> Unit,
     onApp: (StoreApp) -> Unit,
     onPrimaryAction: (StoreApp) -> Unit
@@ -157,6 +164,23 @@ fun UpdatesScreen(
                         Spacer(Modifier.height(10.dp))
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onCheckSelfUpdate,
+                        enabled = !checkingSelfUpdate,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        if (checkingSelfUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Checking OpenFree Store...")
+                        } else {
+                            Icon(Icons.Default.SystemUpdate, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Check for OpenFree Store update")
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -265,7 +289,35 @@ fun UpdatesScreen(
             }
         }
 
-        if (installedApps.isEmpty()) {
+        // Downloaded & Ready to Install section (even for apps not yet installed)
+        val readyToInstallApps = apps.filter { it.packageName in cachedApksMap }
+        if (readyToInstallApps.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle(
+                    text = "Ready to install",
+                    subtitle = "${readyToInstallApps.size} downloaded ${if (readyToInstallApps.size == 1) "APK" else "APKs"} cached locally"
+                )
+            }
+            items(readyToInstallApps, key = { "cached_${it.packageName}" }) { app ->
+                AppRow(
+                    app = app,
+                    installedVersion = installedMap[app.packageName],
+                    isFavorite = app.packageName in favorites,
+                    updateTag = (updateStates[app.packageName] as? UpdateState.UpdateAvailable)?.release?.tag,
+                    knownLatestTag = CatalogRepository.getCachedRelease(app.repo)?.tag,
+                    cachedApk = cachedApksMap[app.packageName],
+                    downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
+                    refreshKey = refreshKey,
+                    onToggleFavorite = { onToggleFavorite(app.packageName) },
+                    onClick = { onApp(app) },
+                    onCancelDownload = { onCancelDownload(app.packageName) },
+                    onPrimaryAction = { onPrimaryAction(app) }
+                )
+            }
+        }
+
+        if (installedApps.isEmpty() && readyToInstallApps.isEmpty()) {
             item {
                 EmptyState(
                     icon = Icons.Default.SystemUpdate,
@@ -275,7 +327,14 @@ fun UpdatesScreen(
                     onAction = onBrowseHome
                 )
             }
-        } else {
+        } else if (installedApps.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle(
+                    text = "Installed apps",
+                    subtitle = "${installedApps.size} tracked catalog ${if (installedApps.size == 1) "app" else "apps"}"
+                )
+            }
             items(installedApps, key = { it.packageName }) { app ->
                 val state = updateStates[app.packageName] ?: UpdateState.Idle
                 val installedVer = installedMap[app.packageName]
@@ -287,12 +346,13 @@ fun UpdatesScreen(
                         isFavorite = app.packageName in favorites,
                         updateTag = (state as? UpdateState.UpdateAvailable)?.release?.tag,
                         knownLatestTag = cachedTag,
+                        cachedApk = cachedApksMap[app.packageName],
+                        downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
                         refreshKey = refreshKey,
                         onToggleFavorite = { onToggleFavorite(app.packageName) },
                         onClick = { onApp(app) },
-                        onPrimaryAction = {
-                            if (state is UpdateState.UpdateAvailable) onApp(app) else onPrimaryAction(app)
-                        }
+                        onCancelDownload = { onCancelDownload(app.packageName) },
+                        onPrimaryAction = { onPrimaryAction(app) }
                     )
                     when (state) {
                         is UpdateState.Checking -> {

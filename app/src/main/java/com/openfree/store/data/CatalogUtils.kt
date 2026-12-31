@@ -1,10 +1,17 @@
 package com.openfree.store.data
 
+import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.CuratedCollection
+import com.openfree.store.model.DownloadState
+import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
+import com.openfree.store.model.SelfUpdateDecision
+import com.openfree.store.model.StoreApp
 import com.openfree.store.model.SubmissionCheckItem
+import com.openfree.store.model.ThemeMode
 import com.openfree.store.model.UpdateHistoryEntry
+import com.openfree.store.model.UserBackupData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -401,4 +408,306 @@ object CatalogUtils {
     /** URL-encode query parameters using %20 for spaces. */
     fun encodeQueryParam(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+
+    /**
+     * Pure decision function for the in-app self-update dialog.
+     * Respects auto-check setting, throttle window, 24h snooze ("Later"), and persisted skip.
+     * Manual checks bypass auto-check, throttle, snooze, and skip so users can always inspect.
+     */
+    fun decideSelfUpdate(
+        installedVersion: String,
+        release: ReleaseInfo?,
+        skippedVersion: String?,
+        snoozedUntilMillis: Long,
+        lastCheckedMillis: Long,
+        nowMillis: Long,
+        autoCheckEnabled: Boolean,
+        isManual: Boolean,
+        throttleMillis: Long = 6L * 60 * 60 * 1000L
+    ): SelfUpdateDecision {
+        if (!isManual) {
+            if (!autoCheckEnabled) return SelfUpdateDecision.Disabled
+            if (lastCheckedMillis > 0L && nowMillis - lastCheckedMillis < throttleMillis) {
+                return SelfUpdateDecision.Throttled
+            }
+        }
+        val rel = release ?: return SelfUpdateDecision.UpToDate(installedVersion, installedVersion)
+        if (!isNewer(rel.tag, installedVersion)) {
+            return SelfUpdateDecision.UpToDate(installedVersion, rel.tag)
+        }
+        if (rel.recommendedAsset == null) {
+            return SelfUpdateDecision.NoApkAsset(rel.tag)
+        }
+        if (!isManual) {
+            if (!skippedVersion.isNullOrBlank() && skippedVersion == rel.tag) {
+                return SelfUpdateDecision.Skipped(rel.tag)
+            }
+            if (snoozedUntilMillis > nowMillis) {
+                return SelfUpdateDecision.Snoozed(rel.tag)
+            }
+        }
+        return SelfUpdateDecision.ShowPrompt(rel)
+    }
+
+    /** Determine the primary action button & state given installed version, cached APK, and latest known release. */
+    fun resolveInstallActionMode(
+        installedVersion: String?,
+        cachedTag: String?,
+        cachedFileValid: Boolean,
+        latestTag: String?
+    ): InstallActionMode {
+        val validCache = cachedFileValid && !cachedTag.isNullOrBlank()
+        val isInstalled = !installedVersion.isNullOrBlank()
+        val hasLatest = !latestTag.isNullOrBlank()
+
+        return if (!isInstalled) {
+            when {
+                validCache && hasLatest && isNewer(latestTag!!, cachedTag!!) ->
+                    InstallActionMode.InstallCachedOrUpdate
+                validCache ->
+                    InstallActionMode.InstallCached
+                else ->
+                    InstallActionMode.Download
+            }
+        } else {
+            when {
+                validCache && isNewer(cachedTag!!, installedVersion!!) ->
+                    InstallActionMode.InstallCachedUpdate
+                hasLatest && isNewer(latestTag!!, installedVersion!!) ->
+                    InstallActionMode.UpdateDownload
+                else ->
+                    InstallActionMode.OpenInstalled
+            }
+        }
+    }
+
+    /** Returns true once the installed app version matches or exceeds the cached APK tag. */
+    fun shouldCleanupCachedApk(installedVersion: String?, cachedTag: String): Boolean {
+        if (installedVersion.isNullOrBlank()) return false
+        return !isNewer(cachedTag, installedVersion)
+    }
+
+    /** Serialize cached APK metadata map to JSON for SharedPreferences persistence. */
+    fun serializeCachedApks(entries: Map<String, CachedApkInfo>): String {
+        val arr = JSONArray()
+        entries.values.forEach { info ->
+            arr.put(
+                JSONObject()
+                    .put("packageName", info.packageName)
+                    .put("tag", info.tag)
+                    .put("assetName", info.assetName)
+                    .put("filePath", info.filePath)
+                    .put("sizeBytes", info.sizeBytes)
+                    .put("downloadedAtMillis", info.downloadedAtMillis)
+            )
+        }
+        return arr.toString()
+    }
+
+    /** Parse cached APK metadata safely from persisted JSON. */
+    fun parseCachedApks(raw: String?): Map<String, CachedApkInfo> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val arr = JSONArray(raw)
+            val result = linkedMapOf<String, CachedApkInfo>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val pkg = obj.optString("packageName").trim()
+                val path = obj.optString("filePath").trim()
+                val tag = obj.optString("tag").trim()
+                if (pkg.isEmpty() || path.isEmpty() || tag.isEmpty()) continue
+                result[pkg] = CachedApkInfo(
+                    packageName = pkg,
+                    tag = tag,
+                    assetName = obj.optString("assetName", "$pkg.apk"),
+                    filePath = path,
+                    sizeBytes = obj.optLong("sizeBytes", 0L),
+                    downloadedAtMillis = obj.optLong("downloadedAtMillis", 0L)
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** Returns true if a download is permitted under the Wi-Fi-only preference. */
+    fun canStartDownloadOnNetwork(wifiOnly: Boolean, isUnmeteredNetwork: Boolean): Boolean =
+        !wifiOnly || isUnmeteredNetwork
+
+    /** Add a query to search history (case-insensitive dedup, newest first, capped). */
+    fun addSearchHistoryItem(existing: List<String>, rawQuery: String, maxItems: Int = 10): List<String> {
+        val cleaned = rawQuery.trim()
+        if (cleaned.length < 2) return existing
+        return (listOf(cleaned) + existing.filterNot { it.equals(cleaned, ignoreCase = true) }).take(maxItems)
+    }
+
+    /** Add a package to recently viewed list (dedup, newest first, capped). */
+    fun addRecentlyViewed(existing: List<String>, packageName: String, maxItems: Int = 8): List<String> {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return existing
+        return (listOf(pkg) + existing.filterNot { it == pkg }).take(maxItems)
+    }
+
+    fun serializeStringList(items: List<String>): String = JSONArray(items).toString()
+
+    fun parseStringList(raw: String?, maxItems: Int = 20): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i).trim().takeIf { it.isNotEmpty() } }.take(maxItems)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Deterministically find real similar apps by category first, then license. */
+    fun findSimilarApps(target: StoreApp, catalog: List<StoreApp>, limit: Int = 5): List<StoreApp> {
+        val others = catalog.filterNot { it.packageName == target.packageName }
+        val sameCategory = others.filter { it.category.equals(target.category, ignoreCase = true) }
+            .sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+        if (sameCategory.size >= limit) return sameCategory.take(limit)
+        val sameCategoryPkgs = sameCategory.map { it.packageName }.toSet()
+        val sameLicense = others.filter {
+            it.packageName !in sameCategoryPkgs && it.license.equals(target.license, ignoreCase = true)
+        }.sortedWith(compareByDescending<StoreApp> { it.featured }.thenBy { it.name })
+        return (sameCategory + sameLicense).take(limit)
+    }
+
+    /** Serialize a ReleaseInfo map for offline disk caching. */
+    fun serializeReleaseCache(cache: Map<String, ReleaseInfo>): String {
+        val root = JSONObject()
+        cache.forEach { (repo, rel) ->
+            val assetsArr = JSONArray()
+            rel.assets.forEach { a ->
+                assetsArr.put(
+                    JSONObject()
+                        .put("name", a.name)
+                        .put("downloadUrl", a.downloadUrl)
+                        .put("sizeBytes", a.sizeBytes)
+                        .put("downloadCount", a.downloadCount)
+                        .put("score", a.score)
+                        .put("isRecommended", a.isRecommended)
+                )
+            }
+            root.put(
+                repo,
+                JSONObject()
+                    .put("tag", rel.tag)
+                    .put("releaseName", rel.releaseName)
+                    .put("body", rel.body.take(4000))
+                    .put("publishedAt", rel.publishedAt)
+                    .put("pageUrl", rel.pageUrl)
+                    .put("fetchedAtMillis", rel.fetchedAtMillis)
+                    .put("assets", assetsArr)
+            )
+        }
+        return root.toString()
+    }
+
+    /** Parse offline disk-cached ReleaseInfo map safely. */
+    fun parseReleaseCache(raw: String?): Map<String, ReleaseInfo> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val root = JSONObject(raw)
+            val result = linkedMapOf<String, ReleaseInfo>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val repo = keys.next()
+                val obj = root.optJSONObject(repo) ?: continue
+                val assetsArr = obj.optJSONArray("assets") ?: JSONArray()
+                val assets = (0 until assetsArr.length()).mapNotNull { i ->
+                    val a = assetsArr.optJSONObject(i) ?: return@mapNotNull null
+                    val name = a.optString("name").trim()
+                    val url = a.optString("downloadUrl").trim()
+                    if (name.isEmpty() || url.isEmpty()) return@mapNotNull null
+                    com.openfree.store.model.ReleaseAsset(
+                        name = name,
+                        downloadUrl = url,
+                        sizeBytes = a.optLong("sizeBytes", 0L),
+                        downloadCount = a.optInt("downloadCount", 0),
+                        score = a.optInt("score", 0),
+                        isRecommended = a.optBoolean("isRecommended", false)
+                    )
+                }
+                val tag = obj.optString("tag").trim()
+                if (tag.isEmpty()) continue
+                result[repo] = ReleaseInfo(
+                    tag = tag,
+                    releaseName = obj.optString("releaseName", "").trim(),
+                    body = obj.optString("body", "").trim(),
+                    publishedAt = obj.optString("publishedAt", "").trim(),
+                    pageUrl = obj.optString("pageUrl", "https://github.com/$repo/releases"),
+                    assets = assets,
+                    fetchedAtMillis = obj.optLong("fetchedAtMillis", 0L)
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** Export user preferences, favorites, histories, and recently viewed to a versioned JSON backup. */
+    fun exportUserBackupJson(data: UserBackupData): String {
+        return JSONObject()
+            .put("app", "OpenFree Store")
+            .put("backupVersion", data.version)
+            .put("favorites", JSONArray(data.favorites.toList().sorted()))
+            .put("themeMode", data.themeMode.name)
+            .put("autoCheckUpdates", data.autoCheckUpdates)
+            .put("wifiOnlyDownloads", data.wifiOnlyDownloads)
+            .put("searchHistory", JSONArray(data.searchHistory))
+            .put("recentlyViewed", JSONArray(data.recentlyViewed))
+            .put("updateHistory", JSONArray(serializeUpdateHistory(data.updateHistory)))
+            .toString(2)
+    }
+
+    /** Parse and validate a user JSON backup safely; returns null on invalid JSON/schema. */
+    fun parseUserBackupJson(raw: String?): UserBackupData? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(raw)
+            val hasRecognizedKey = obj.has("favorites") || obj.has("themeMode") ||
+                obj.has("autoCheckUpdates") || obj.has("wifiOnlyDownloads") ||
+                obj.has("searchHistory") || obj.has("recentlyViewed") || obj.has("updateHistory")
+            if (!hasRecognizedKey) return null
+
+            val favArr = obj.optJSONArray("favorites") ?: JSONArray()
+            val favorites = (0 until favArr.length()).mapNotNull { i ->
+                favArr.optString(i).trim().takeIf { it.isNotEmpty() }
+            }.toSet()
+
+            val themeRaw = obj.optString("themeMode", ThemeMode.Dark.name)
+            val theme = ThemeMode.entries.firstOrNull { it.name == themeRaw } ?: ThemeMode.Dark
+
+            val sh = parseStringList(obj.optJSONArray("searchHistory")?.toString(), maxItems = 10)
+            val rv = parseStringList(obj.optJSONArray("recentlyViewed")?.toString(), maxItems = 8)
+            val uh = parseUpdateHistory(obj.optJSONArray("updateHistory")?.toString())
+
+            UserBackupData(
+                version = obj.optInt("backupVersion", 1),
+                favorites = favorites,
+                themeMode = theme,
+                autoCheckUpdates = obj.optBoolean("autoCheckUpdates", false),
+                wifiOnlyDownloads = obj.optBoolean("wifiOnlyDownloads", false),
+                searchHistory = sh,
+                recentlyViewed = rv,
+                updateHistory = uh
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Compute clamped download percent (0..100), or null when total size is unknown/zero. */
+    fun computeDownloadProgressPercent(downloadedBytes: Long, totalBytes: Long): Int? {
+        if (totalBytes <= 0L) return null
+        val safeDownloaded = downloadedBytes.coerceAtLeast(0L)
+        return ((safeDownloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+    }
+
+    /** Returns true while a download is actively resolving or transferring bytes. */
+    fun isDownloadActive(state: DownloadState): Boolean =
+        state is DownloadState.Resolving || state is DownloadState.Downloading
 }

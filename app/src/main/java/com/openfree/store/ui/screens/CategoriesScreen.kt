@@ -16,6 +16,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openfree.store.model.CachedApkInfo
+import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.*
@@ -25,10 +27,13 @@ import com.openfree.store.ui.theme.LocalOpenFreeColors
 fun CategoriesScreen(
     apps: List<StoreApp>,
     installedMap: Map<String, String>,
+    cachedApksMap: Map<String, CachedApkInfo>,
+    downloadStates: Map<String, DownloadState>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
     refreshKey: Int,
     onToggleFavorite: (String) -> Unit,
+    onCancelDownload: (String) -> Unit,
     onApp: (StoreApp) -> Unit,
     onPrimaryAction: (StoreApp) -> Unit
 ) {
@@ -136,12 +141,13 @@ fun CategoriesScreen(
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
                     knownLatestTag = knownLatestTag,
+                    cachedApk = cachedApksMap[app.packageName],
+                    downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
-                    onPrimaryAction = {
-                        if (upd == null && app.packageName in installedMap) onPrimaryAction(app) else onApp(app)
-                    }
+                    onCancelDownload = { onCancelDownload(app.packageName) },
+                    onPrimaryAction = { onPrimaryAction(app) }
                 )
             }
         }

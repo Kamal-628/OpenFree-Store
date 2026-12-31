@@ -8,7 +8,9 @@ data class StoreApp(
     val description: String,
     val license: String,
     val featured: Boolean,
-    val color: String
+    val color: String,
+    val iconUrl: String = "",
+    val avatarUrl: String = ""
 )
 
 data class ReleaseAsset(
@@ -31,6 +33,34 @@ data class ReleaseInfo(
 ) {
     val recommendedAsset: ReleaseAsset?
         get() = assets.firstOrNull { it.isRecommended } ?: assets.firstOrNull()
+}
+
+data class CachedApkInfo(
+    val packageName: String,
+    val tag: String,
+    val assetName: String,
+    val filePath: String,
+    val sizeBytes: Long,
+    val downloadedAtMillis: Long
+)
+
+enum class InstallActionMode {
+    Download,
+    InstallCached,
+    InstallCachedOrUpdate,
+    OpenInstalled,
+    InstallCachedUpdate,
+    UpdateDownload
+}
+
+sealed class SelfUpdateDecision {
+    data class ShowPrompt(val release: ReleaseInfo) : SelfUpdateDecision()
+    data class UpToDate(val installedVersion: String, val latestTag: String) : SelfUpdateDecision()
+    data class Skipped(val latestTag: String) : SelfUpdateDecision()
+    data class Snoozed(val latestTag: String) : SelfUpdateDecision()
+    data class NoApkAsset(val latestTag: String) : SelfUpdateDecision()
+    data object Throttled : SelfUpdateDecision()
+    data object Disabled : SelfUpdateDecision()
 }
 
 data class RepoHealth(
@@ -101,7 +131,7 @@ sealed class DownloadState {
         val totalBytes: Long,
         val paused: Boolean = false
     ) : DownloadState()
-    data class ReadyToInstall(val fileName: String) : DownloadState()
+    data class ReadyToInstall(val fileName: String, val cachedApk: CachedApkInfo? = null) : DownloadState()
     data class NeedsPermission(val message: String) : DownloadState()
     data class Failed(val message: String, val fallbackUrl: String? = null) : DownloadState()
     data object Cancelled : DownloadState()
@@ -119,6 +149,17 @@ enum class ThemeMode(val label: String) {
     System("System"),
     Light("Light")
 }
+
+data class UserBackupData(
+    val version: Int = 1,
+    val favorites: Set<String> = emptySet(),
+    val themeMode: ThemeMode = ThemeMode.Dark,
+    val autoCheckUpdates: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false,
+    val searchHistory: List<String> = emptyList(),
+    val recentlyViewed: List<String> = emptyList(),
+    val updateHistory: List<UpdateHistoryEntry> = emptyList()
+)
 
 enum class Tab(val label: String) {
     Home("Home"),

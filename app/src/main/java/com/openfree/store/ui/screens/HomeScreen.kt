@@ -1,5 +1,6 @@
 package com.openfree.store.ui.screens
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +30,9 @@ import androidx.compose.ui.unit.sp
 import com.openfree.store.data.CatalogRepository
 import com.openfree.store.data.CatalogUtils
 import com.openfree.store.model.AppSort
+import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.CuratedCollection
+import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.*
@@ -44,6 +48,9 @@ private fun parseHex(hex: String, fallback: Color): Color = try {
 fun HomeScreen(
     apps: List<StoreApp>,
     installedMap: Map<String, String>,
+    cachedApksMap: Map<String, CachedApkInfo>,
+    downloadStates: Map<String, DownloadState>,
+    recentlyViewed: List<String>,
     favorites: Set<String>,
     updateStates: Map<String, UpdateState>,
     updatesCount: Int,
@@ -56,6 +63,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onCancelDownload: (String) -> Unit,
     onApp: (StoreApp) -> Unit,
     onPrimaryAction: (StoreApp) -> Unit
 ) {
@@ -64,9 +72,10 @@ fun HomeScreen(
     val collections = remember { CatalogUtils.curatedCollections }
     var activeCollection by remember { mutableStateOf<CuratedCollection?>(null) }
 
-    val chipItems = remember(baseCategories, favorites, installedMap) {
+    val chipItems = remember(baseCategories, favorites, installedMap, cachedApksMap) {
         buildList {
             add("All")
+            if (cachedApksMap.isNotEmpty()) add("Downloaded")
             if (favorites.isNotEmpty()) add("Saved")
             if (installedMap.isNotEmpty()) add("Installed")
             addAll(baseCategories)
@@ -74,13 +83,14 @@ fun HomeScreen(
     }
     val effectiveCategory = if (category in chipItems) category else "All"
 
-    val filtered = remember(apps, effectiveCategory, activeCollection, favorites, installedMap, sort) {
+    val filtered = remember(apps, effectiveCategory, activeCollection, favorites, installedMap, cachedApksMap, sort) {
         val base = if (activeCollection != null) {
             val allowed = activeCollection!!.packageNames.toSet()
             apps.filter { it.packageName in allowed }
         } else {
             when (effectiveCategory) {
                 "All" -> apps
+                "Downloaded" -> apps.filter { it.packageName in cachedApksMap }
                 "Saved" -> apps.filter { it.packageName in favorites }
                 "Installed" -> apps.filter { it.packageName in installedMap }
                 else -> apps.filter { it.category == effectiveCategory }
@@ -163,30 +173,51 @@ fun HomeScreen(
             }
         }
 
-        // Hero Banner
+        // Hero Banner with subtle original OpenFree Aurora drift
         item {
+            val animationsOn = rememberAnimationsEnabled()
+            val heroShift = if (animationsOn) {
+                val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "heroAurora")
+                val v by inf.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                    ),
+                    label = "auroraShift"
+                )
+                v
+            } else 0.5f
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(colors.heroStart, Color(0xFF2835B8), colors.heroEnd),
+                            start = androidx.compose.ui.geometry.Offset(0f, heroShift * 120f),
+                            end = androidx.compose.ui.geometry.Offset(900f, 360f - heroShift * 120f)
+                        )
+                    )
             ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 30.dp, y = (-26).dp)
-                        .size(130.dp)
+                        .offset(x = (24f + heroShift * 16f).dp, y = (-26f - heroShift * 8f).dp)
+                        .size(145.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.09f))
+                        .background(Color(0xFF3CE6FF).copy(alpha = 0.14f))
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset(x = (-24).dp, y = 32.dp)
-                        .size(100.dp)
+                        .offset(x = (-24f + heroShift * 10f).dp, y = 32.dp)
+                        .size(110.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
+                        .background(Color.White.copy(alpha = 0.08f))
                 )
                 Column(modifier = Modifier.padding(22.dp)) {
                     Surface(
@@ -251,6 +282,50 @@ fun HomeScreen(
         // Expandable Trust Badge
         item {
             TrustBadge(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+
+        // Recently Viewed Strip
+        val recentApps = recentlyViewed.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+        if (recentApps.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(6.dp))
+                SectionTitle(text = "Recently viewed")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(recentApps, key = { "recent_${it.packageName}" }) { app ->
+                        Surface(
+                            onClick = { onApp(app) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.cardBorder),
+                            modifier = Modifier.width(86.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                DownloadProgressRingFrame(
+                                    state = downloadStates[app.packageName] ?: DownloadState.Idle,
+                                    ringSize = 56.dp,
+                                    strokeWidth = 2.5.dp
+                                ) {
+                                    AppIcon(app = app, size = 44.dp, cornerRadius = 12.dp, refreshKey = refreshKey)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = app.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Curated Collections
@@ -324,17 +399,31 @@ fun HomeScreen(
             }
         }
 
-        // Featured Carousel
+        // Featured Spotlight Carousel (auto-advances gently when idle; pauses on drag)
         if (featured.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(10.dp))
                 SectionTitle(
-                    text = "Featured",
+                    text = "Featured spotlight",
                     subtitle = "Editor's picks from verified open-source repos"
                 )
             }
             item {
+                val featListState = rememberLazyListState()
+                val animationsOn = rememberAnimationsEnabled()
+                LaunchedEffect(featured.size, animationsOn) {
+                    if (!animationsOn || featured.size <= 1) return@LaunchedEffect
+                    var idx = 0
+                    while (true) {
+                        kotlinx.coroutines.delay(4500L)
+                        if (!featListState.isScrollInProgress) {
+                            idx = (idx + 1) % featured.size
+                            featListState.animateScrollToItem(idx)
+                        }
+                    }
+                }
                 LazyRow(
+                    state = featListState,
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -509,22 +598,20 @@ fun HomeScreen(
             items(filtered, key = { it.packageName }) { app ->
                 val upd = updateStates[app.packageName] as? UpdateState.UpdateAvailable
                 val knownLatestTag = CatalogRepository.getCachedRelease(app.repo)?.tag
+                val cachedApk = cachedApksMap[app.packageName]
                 AppRow(
                     app = app,
                     installedVersion = installedMap[app.packageName],
                     isFavorite = app.packageName in favorites,
                     updateTag = upd?.release?.tag,
                     knownLatestTag = knownLatestTag,
+                    cachedApk = cachedApk,
+                    downloadState = downloadStates[app.packageName] ?: DownloadState.Idle,
                     refreshKey = refreshKey,
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onClick = { onApp(app) },
-                    onPrimaryAction = {
-                        if (upd == null && app.packageName in installedMap) {
-                            onPrimaryAction(app)
-                        } else {
-                            onApp(app)
-                        }
-                    }
+                    onCancelDownload = { onCancelDownload(app.packageName) },
+                    onPrimaryAction = { onPrimaryAction(app) }
                 )
             }
         }
