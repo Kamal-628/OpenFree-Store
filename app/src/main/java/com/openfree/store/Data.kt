@@ -65,10 +65,10 @@ fun fetchLatestRelease(repo: String): ReleaseInfo {
     for (i in 0 until assets.length()) {
         val a = assets.getJSONObject(i); val n = a.getString("name")
         if (n.endsWith(".apk", true)) {
-            if (apkUrl == null || !n.contains("debug", true)) {
+            if (apkUrl == null || apkScore(n) > apkScore(apkName ?: "")) {
                 apkUrl = a.getString("browser_download_url"); apkName = n
             }
-            if (!n.contains("debug", true)) break
+            // scan every APK asset; apkScore picks the Recommended build for this device
         }
     }
     return ReleaseInfo(json.optString("tag_name", "latest"), apkUrl, apkName,
@@ -98,7 +98,7 @@ fun downloadAndInstall(context: Context, app: StoreApp, onStatus: (String) -> Un
                 main.post { openUrl(context, rel.pageUrl) }; return@thread
             }
             val fileName = rel.apkName ?: "${app.name}.apk"
-            status("Downloading ${app.name} ${rel.tag}...")
+            status("Recommended for your device: $fileName (${deviceLabel()}). Downloading ${app.name} ${rel.tag}...")
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = DownloadManager.Request(Uri.parse(rel.apkUrl))
                 .setTitle("${app.name} ${rel.tag}")
@@ -153,4 +153,47 @@ fun checkUpdate(context: Context, app: StoreApp, onResult: (String) -> Unit) {
         } catch (e: Exception) { "Check failed: ${e.message ?: "network error"}" }
         main.post { onResult(msg) }
     }
+}
+
+/** This phone's CPU architecture (primary ABI), e.g. arm64-v8a. */
+fun deviceAbi(): String = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+
+/** Human label shown in the UI so there is no confusion about which build is picked. */
+fun deviceLabel(): String =
+    "Your device: ${deviceAbi()} - Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+
+private fun abiTokens(abi: String): List<String> = when (abi) {
+    "arm64-v8a" -> listOf("arm64-v8a", "arm64", "aarch64")
+    "armeabi-v7a" -> listOf("armeabi-v7a", "armeabi", "arm-v7", "arm32")
+    "x86_64" -> listOf("x86_64", "x86-64", "amd64")
+    "x86" -> listOf("x86")
+    else -> listOf(abi)
+}
+
+/**
+ * Score an APK asset for THIS device. The highest score is the Recommended
+ * version and is selected by default: exact CPU architecture first, then any
+ * supported architecture, then universal builds. Wrong-architecture, debug,
+ * pre-release and too-new-Android builds are pushed down.
+ */
+fun apkScore(name: String): Int {
+    if (name.isEmpty()) return -1000
+    val n = name.lowercase()
+    val supported = android.os.Build.SUPPORTED_ABIS.toList()
+    var score = 0
+    val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+    val mentioned = allAbis.filter { abi -> abiTokens(abi).any { n.contains(it) } }
+    when {
+        mentioned.any { it == supported.firstOrNull() } -> score += 100
+        mentioned.any { it in supported } -> score += 60
+        mentioned.isNotEmpty() -> score -= 80
+        n.contains("universal") || n.contains("noarch") || n.contains("all") -> score += 40
+        else -> score += 30
+    }
+    if (n.contains("debug")) score -= 50
+    if (n.contains("alpha") || n.contains("beta") || n.contains("-rc") || n.contains("snapshot") || n.contains("nightly")) score -= 20
+    if (n.contains("release") || n.contains("stable") || n.contains("final")) score += 10
+    val apiHint = Regex("(?:api|sdk|android)[-_ ]?(\\d{2})").find(n)?.groupValues?.get(1)?.toIntOrNull()
+    if (apiHint != null) score += if (apiHint > android.os.Build.VERSION.SDK_INT) -100 else 5
+    return score
 }
