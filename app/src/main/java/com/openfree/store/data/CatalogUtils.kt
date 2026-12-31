@@ -47,6 +47,18 @@ object CatalogUtils {
     /** Curated themed collections referencing real entries from `assets/catalog.json`. */
     val curatedCollections: List<CuratedCollection> = listOf(
         CuratedCollection(
+            id = "by-kamal",
+            title = "Built by Kamal",
+            subtitle = "OpenFree Store, VAULTX & Mitra by Kamal-628",
+            colorStartHex = "#7C4DFF",
+            colorEndHex = "#00C2A8",
+            packageNames = listOf(
+                "com.openfree.store",
+                "com.vaultx.app",
+                "com.midoreigh.mitra"
+            )
+        ),
+        CuratedCollection(
             id = "privacy",
             title = "Privacy Starter Pack",
             subtitle = "Encrypted chat, firewalls, passwords, 2FA & VPNs",
