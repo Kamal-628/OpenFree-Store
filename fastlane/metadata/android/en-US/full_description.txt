@@ -1,11 +1,11 @@
 OpenFree Store is an original, open-source Android app store written in Kotlin and Jetpack Compose.
 
-It indexes 6,022 verified free and open-source Android apps across 14 categories and downloads APKs directly from each developer's official release channel (F-Droid, GitHub Releases, IzzyOnDroid, and Codeberg). No ads, no tracking, no third-party APK mirrors, and strict exclusions against Morphe, ReVanced, modded/patched clones, piracy, NSFW, gambling, spyware, and Xposed modules.
+It indexes 6,019 verified free and open-source Android apps across 14 categories and downloads APKs directly from each developer's official release channel (F-Droid, GitHub Releases, IzzyOnDroid, and Codeberg). No ads, no tracking, no third-party APK mirrors, and strict exclusions against Morphe, ReVanced, modded/patched clones, piracy, NSFW, gambling, spyware, and Xposed modules.
 
 Key features:
-- Official app screenshots on detail pages for 4,510 / 6,022 apps (74.9%) via F-Droid and IzzyOnDroid Fastlane metadata, lazy-loaded, downsampled, cached separately, with a full-screen swipe/zoom viewer.
+- Official app screenshots on detail pages for 4,507 / 6,019 apps (74.9%) via F-Droid and IzzyOnDroid Fastlane metadata, lazy-loaded, downsampled, cached separately, with a full-screen swipe/zoom viewer.
 - Direct official HTTPS-only downloads with redirect handling, HTTP Range resume with Content-Range check, APK header validation, SHA-256 verification when provided by the release API, and pinned RSA 4096 cert checks on self-updates.
-- Honest trust labels: 796 apps with NonFreeNet/TetheredNet flags are explicitly labeled, missing stats display as "unknown", and verification scope openly states that APKs are not independently malware-audited or reproducible-build verified.
+- Honest trust labels: 794 apps with NonFreeNet/TetheredNet flags are explicitly labeled, missing stats display as "unknown", and verification scope openly states that APKs are not independently malware-audited or reproducible-build verified.
 - Recommended APK auto-selection matching your device ABI and Android API level, alternate APK picker, and cached APK install support.
 - Streaming JsonReader catalog parse, precomputed search index with 120 ms debounce, Pure FOSS/source/license filter chips, 60-item windowed pagination, curated collections, favorites, recently viewed, and backup/restore JSON export.
 - Original OpenFree animations respecting reduced motion and low-RAM devices.

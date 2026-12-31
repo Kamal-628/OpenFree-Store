@@ -1,4 +1,4 @@
-- Expanded catalog from 1,294 to 6,022 verified FOSS apps (+4,728) via F-Droid, GitHub, IzzyOnDroid & Codeberg.
-- Added official screenshots on detail pages (4,510/6,022 apps, 74.9%) with lazy cache & swipe/zoom viewer.
-- Enforced strict exclusions (Morphe, ReVanced, clones, piracy, Xposed, NSFW) and labeled 796 NonFreeNet/TetheredNet apps honestly.
+- Expanded catalog from 1,294 to 6,019 verified FOSS apps (+4,725) via F-Droid, GitHub, IzzyOnDroid & Codeberg.
+- Added official screenshots on detail pages (4,507/6,019 apps, 74.9%) with lazy cache & swipe/zoom viewer.
+- Enforced strict exclusions (Morphe, ReVanced, clones, piracy, Xposed, NSFW) and labeled 794 NonFreeNet/TetheredNet apps honestly.
 - Added streaming JSON parse, debounced search, HTTPS-only redirects, collision-proof APKs & pinned self-update cert check.

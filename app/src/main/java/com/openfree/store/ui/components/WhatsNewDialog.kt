@@ -21,10 +21,10 @@ fun WhatsNewDialog(
 ) {
     val colors = LocalOpenFreeColors.current
     val highlights = listOf(
-        "Huge catalog expansion: 1,294 → 6,022 verified open-source apps (+4,728 net new) across F-Droid (4,187), GitHub (1,239), IzzyOnDroid (579), and Codeberg (17)",
-        "Official app screenshots on detail pages: 4,510 / 6,022 apps (74.9%) with 20,659 URLs from F-Droid & IzzyOnDroid Fastlane metadata — lazy-loaded, downsampled, cached separately, with full-screen swipe/zoom viewer",
-        "Strict legal & safety exclusions enforced: Morphe, ReVanced, modded/patched clones, unofficial YT Music/streaming clients, Xposed modules, piracy/debrid/booru/nhentai, and social downloaders blocked (86 removed during final audit)",
-        "Honest trust labels & anti-feature disclosure: 796 apps with NonFreeNet/TetheredNet are clearly flagged (incl. 107 legacy GitHub apps backfilled from F-Droid/IzzyOnDroid), missing stats show 'unknown', and verification scope is stated honestly",
+        "Huge catalog expansion: 1,294 → 6,019 verified open-source apps (+4,725 net new) across F-Droid (4,185), GitHub (1,239), IzzyOnDroid (578), and Codeberg (17)",
+        "Official app screenshots on detail pages: 4,507 / 6,019 apps (74.9%) with 20,641 URLs from F-Droid & IzzyOnDroid Fastlane metadata — lazy-loaded, downsampled, cached separately, with full-screen swipe/zoom viewer",
+        "Strict legal & safety exclusions enforced: Morphe, ReVanced, modded/patched clones, unofficial YT Music/streaming clients, Xposed modules, piracy/debrid/booru/nhentai, and social downloaders blocked (89 removed total incl. Aurora Store, OsmAnd & Thor anti-features)",
+        "Honest trust labels & anti-feature disclosure: 794 apps with NonFreeNet/TetheredNet are clearly flagged (incl. 107 legacy GitHub apps backfilled from F-Droid/IzzyOnDroid), missing stats show 'unknown', and verification scope is stated honestly",
         "Smooth performance at 6k+ scale: streaming JsonReader catalog parse, precomputed search index with 120 ms debounce, 60-item windowed pagination, and reduced-motion / low-RAM aware animations",
         "Security & CI hardening: HTTPS-only redirects, collision-proof APK filenames, HTTP 206 Content-Range verification, pinned RSA 4096 self-update cert check, and split read/write GitHub Actions release pipeline"
     )

@@ -2,32 +2,33 @@
 
 **An original, polished, open-source Android app store — built from scratch in Kotlin + Jetpack Compose.**
 
-Discover **6,022 verified free and open-source Android apps** across **14 categories** with official app screenshots and install directly from each developer's official release channel (**F-Droid**, **GitHub**, **IzzyOnDroid**, and **Codeberg**). No ads, no tracking, no middleman.
+Discover **6,019 verified free and open-source Android apps** across **14 categories** with official app screenshots and install directly from each developer's official release channel (**F-Droid**, **GitHub**, **IzzyOnDroid**, and **Codeberg**). No ads, no tracking, no middleman.
 
 ## Download
 
 Get the latest signed release APK from the [Releases page](https://github.com/Kamal-628/OpenFree-Store/releases/latest) (`OpenFree-Store-v1.5.0.apk` or `OpenFree-Store.apk`, plus `OpenFree-Store-v1.5.0.sha256`), then allow installs from your browser/files app when Android asks.
 
-## What's new in v1.5.0 (6,022 Apps + Official Screenshots + Security & Exclusion Hardening)
+## What's new in v1.5.0 (6,019 Apps + Official Screenshots + Security & Exclusion Hardening)
 
-- **Catalog expansion: 1,294 → 6,022 verified FOSS apps (+4,728 net new):**
-  - **By source:** **F-Droid** `4,187`, **GitHub Releases** `1,239`, **IzzyOnDroid** `579`, **Codeberg** `17`.
+- **Catalog expansion: 1,294 → 6,019 verified FOSS apps (+4,725 net new):**
+  - **By source:** **F-Droid** `4,185`, **GitHub Releases** `1,239`, **IzzyOnDroid** `578`, **Codeberg** `17`.
   - **Reproducible bulk pipelines:** `scripts/ingest_catalog.py`, `scripts/enrich_screenshots.py`, and `scripts/verify_sources.py`.
   - **Baked stats:** real GitHub stars and total APK downloads are baked at ingest time (no runtime rate-limit storms); unavailable counts display honestly as **`unknown`**.
 - **Official app screenshots (Detail pages only):**
-  - **`4,510 / 6,022` apps (`74.9%`)** include ≥1 official screenshot (`20,659` unique URLs, max `6`/app, `≤4 MB` each, HTTPS-only, percent-encoded, case-insensitively deduped).
-  - **By host:** `f-droid.org` (`3,441` apps) and `apt.izzysoft.de` (`1,069` apps, preferred for smaller JPEGs).
-  - **By app source (with / total):** F-Droid `3,465 / 4,187`, IzzyOnDroid `547 / 579`, GitHub `483 / 1,239`, Codeberg `15 / 17`.
+  - **`4,507 / 6,019` apps (`74.9%`)** include ≥1 official screenshot (`20,641` unique URLs, max `6`/app, `≤4 MB` each, HTTPS-only, percent-encoded, case-insensitively deduped).
+  - **By host:** `f-droid.org` (`3,440` apps) and `apt.izzysoft.de` (`1,067` apps, preferred for smaller JPEGs).
+  - **By app source (with / total):** F-Droid `3,463 / 4,185`, IzzyOnDroid `546 / 578`, GitHub `483 / 1,239`, Codeberg `15 / 17`.
   - **Verification honesty:** `600 / 20,844` candidate URLs were HEAD-probed live (`600/600` HTTP `200`, `image/*`); `7` `#`/UTF-8 URLs were percent-encoded and re-verified HTTP `200`; `3` case-insensitive dup pairs were removed; remaining URLs come directly from official `index-v2.json` Fastlane metadata.
   - Lazy-loaded, downsampled (`720 px` inline / `1280 px` fullscreen), cached separately (`12 MB` RAM / `50 MB` disk), shimmer/error placeholders, full-screen swipe & zoom viewer, explicit source attribution — **never** loaded in list rows.
-- **Strict legal & safety exclusions (`86` removed during final audit):**
+- **Strict legal & safety exclusions (`89` removed total):**
   - Explicitly excludes **Morphe**, **ReVanced**, Vanced, RVX, xManager, Lucky Patcher, modded/patched APKs, unofficial YouTube Music / Spotify / Apple Music / Deezer / JioSaavn / Crunchyroll clones, ad-free/SponsorBlock YouTube clones, piracy/debrid/shadow-library tools, booru/doujinshi/nhentai/NSFW apps, torrent search engines, YouTube/social video downloaders, Xposed/LSPosed modules, OS security bypasses, gambling, spyware/stalkerware, and proprietary/APK-mirror-only apps.
+  - Includes removal of `3` pre-existing `v1.4.2` entries caught by live CI anti-feature checks (`Aurora Store`: `Tracking`, `OsmAnd`: `Tracking` + `NonFreeAssets`, `Thor`: `NoSourceSince: 1.98.0`).
   - Standalone pre-existing `v1.4.2` FOSS frontends (`NewPipe`, `LibreTube`, `PipePipe`, `SkyTube`, `Seal`) are disclosed honestly as retained from prior releases (not Morphe/ReVanced patched binaries).
 - **Honest anti-feature labeling & trust copy:**
-  - **`796` apps** with `NonFreeNet` (`683`) or `TetheredNet` (`160`; `47` both) are explicitly flagged (incl. `107` legacy GitHub apps backfilled from official F-Droid/IzzyOnDroid indexes). `31` pre-existing `v1.4.2` GitHub apps carry upstream F-Droid/IzzyOnDroid hard anti-feature flags and are disclosed in `RELEASE_NOTES.md`.
+  - **`794` apps** with `NonFreeNet` (`681`) or `TetheredNet` (`160`; `47` both) are explicitly flagged (incl. `107` legacy GitHub apps backfilled from official F-Droid/IzzyOnDroid indexes). `31` pre-existing `v1.4.2` GitHub apps carry upstream F-Droid/IzzyOnDroid hard anti-feature flags and are disclosed in `RELEASE_NOTES.md`.
   - Verification scope explicitly notes what is **not** done: no independent malware audit and no reproducible-build verification.
 - **Performance, UI polish & security:**
-  - Streaming `JsonReader` catalog parse (`~5.27 MB` uncompressed), precomputed search index with `120 ms` debounce, `Pure FOSS`/source/license filter chips, `60`-item windowed pagination, reduced-motion / low-RAM aware animations.
+  - Streaming `JsonReader` catalog parse (`~5.26 MB` uncompressed), precomputed search index with `120 ms` debounce, `Pure FOSS`/source/license filter chips, `60`-item windowed pagination, reduced-motion / low-RAM aware animations.
   - `android:usesCleartextTraffic="false"`, manual HTTPS-only redirects across all loaders/downloaders, narrowed `FileProvider` paths (`apks/`, `Download/`), collision-proof APK filenames, HTTP `206` `Content-Range` check, pinned RSA 4096 cert check on self-updates, and split read/write GitHub Actions release job that fails loudly without signing secrets.
 - **Honest review disclosure:** Reviewed by 4 Antigravity internal audit subagents (Performance/UI, Build/Signing/Security, Catalog/Dedupe, Legal/Exclusion/Trust). External CLIs/apps (Claude, Gemini, ChatGPT, Kiro, Codex, Copilot, Kilo) are not available in this VM and were **not** run.
 
