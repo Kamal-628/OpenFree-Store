@@ -219,8 +219,8 @@ fun DetailScreen(
                                 )
                             }
                             val displayStars = repoHealth?.stars?.takeIf { it > 0 } ?: app.stars
-                            val displayDownloads = release?.assets?.sumOf { it.downloadCount }?.takeIf { it > 0 }
-                                ?: app.latestDownloads
+                            val liveLatestDownloads = release?.assets?.let { CatalogUtils.sumApkDownloadCounts(it) } ?: 0L
+                            val displayDownloads = if (app.totalDownloads > 0L) maxOf(app.totalDownloads, liveLatestDownloads) else maxOf(liveLatestDownloads, app.latestDownloads.toLong())
                             if (displayStars > 0) {
                                 PillBadge(
                                     text = "★ ${CatalogUtils.formatCount(displayStars)}",
@@ -228,9 +228,9 @@ fun DetailScreen(
                                     contentColor = Color.White
                                 )
                             }
-                            if (displayDownloads > 0) {
+                            if (displayDownloads > 0L) {
                                 PillBadge(
-                                    text = "↓ ${CatalogUtils.formatCount(displayDownloads)}",
+                                    text = "↓ ${CatalogUtils.formatCountLong(displayDownloads)}",
                                     containerColor = Color.White.copy(alpha = 0.18f),
                                     contentColor = Color.White
                                 )
@@ -654,12 +654,34 @@ fun DetailScreen(
                             else -> "$spdx (confirmed on GitHub)"
                         }
                     )
-                    repoHealth?.let { h ->
-                        InfoRow(
-                            Icons.Default.Star,
-                            "Community signals",
-                            "${CatalogUtils.formatCount(h.stars)} GitHub stars • ${CatalogUtils.formatCount(h.openIssues)} open issues"
-                        )
+                    val exactStars = repoHealth?.stars?.takeIf { it > 0 } ?: app.stars
+                    val liveLatestDl = release?.assets?.let { CatalogUtils.sumApkDownloadCounts(it) } ?: 0L
+                    val hasTotalDl = app.totalDownloads > 0L
+                    val exactDownloads = if (hasTotalDl) maxOf(app.totalDownloads, liveLatestDl) else maxOf(liveLatestDl, app.latestDownloads.toLong())
+                    val statsTimestamp = when {
+                        repoHealth != null -> "checked ${CatalogUtils.formatRelativeAge(java.time.Instant.ofEpochMilli(repoHealth!!.fetchedAtMillis).toString())}"
+                        app.statsFetchedAt.isNotBlank() -> "snapshot ${CatalogUtils.formatShortDate(app.statsFetchedAt)}"
+                        else -> ""
+                    }
+                    if (exactStars > 0 || exactDownloads > 0L || repoHealth != null) {
+                        val parts = buildList {
+                            if (exactStars > 0) add("${CatalogUtils.formatExactCount(exactStars.toLong())} GitHub stars")
+                            if (exactDownloads > 0L) {
+                                val scope = if (hasTotalDl) "total across latest 100 releases" else "latest release"
+                                add("${CatalogUtils.formatExactCount(exactDownloads)} APK downloads ($scope)")
+                            }
+                            repoHealth?.let { h ->
+                                if (h.openIssues > 0) add("${CatalogUtils.formatExactCount(h.openIssues.toLong())} open issues")
+                            }
+                            if (statsTimestamp.isNotBlank()) add(statsTimestamp)
+                        }
+                        if (parts.isNotEmpty()) {
+                            InfoRow(
+                                Icons.Default.Star,
+                                "Community signals",
+                                parts.joinToString(" • ")
+                            )
+                        }
                     }
                     InfoRow(
                         icon = Icons.Default.Code,
@@ -713,6 +735,15 @@ fun DetailScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Text(sim.name, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(sim.category, style = MaterialTheme.typography.labelSmall, color = colors.textMuted, maxLines = 1)
+                                if (sim.stars > 0 || sim.effectiveDownloads > 0L) {
+                                    Spacer(Modifier.height(4.dp))
+                                    AppStatsRow(
+                                        stars = sim.stars,
+                                        downloads = sim.effectiveDownloads,
+                                        iconSize = 11.dp,
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                         }
                     }

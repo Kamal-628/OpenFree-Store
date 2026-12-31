@@ -14,8 +14,13 @@ data class StoreApp(
     val stars: Int = 0,
     val latestDownloads: Int = 0,
     val sourceType: String = "github",
-    val sourceUrl: String = ""
+    val sourceUrl: String = "",
+    val totalDownloads: Long = 0L,
+    val statsFetchedAt: String = ""
 ) {
+    val effectiveDownloads: Long
+        get() = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
+
     val sourceLabel: String
         get() = when (sourceType.lowercase()) {
             "fdroid" -> "F-Droid"

@@ -430,12 +430,25 @@ object CatalogUtils {
         }
     }
 
-    /** Format download/star counts compactly (e.g. 1.4k, 12.8k). */
-    fun formatCount(count: Int): String = when {
-        count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
-        count >= 1_000 -> String.format(Locale.US, "%.1fk", count / 1_000.0)
-        else -> count.toString()
+    /** Format download/star counts compactly (e.g. 1.4k, 12.8k, 3.4M). */
+    fun formatCount(count: Int): String = formatCountLong(count.toLong())
+
+    /** Format Long download/star counts compactly (e.g. 950, 1.2k, 3.4M, 1.1B). */
+    fun formatCountLong(count: Long): String = when {
+        count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
+        count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+        count >= 1_000L -> String.format(Locale.US, "%.1fk", count / 1_000.0)
+        else -> count.coerceAtLeast(0L).toString()
     }
+
+    /** Format an exact integer count with US grouping separators (e.g. 19,000,622). */
+    fun formatExactCount(count: Long): String =
+        String.format(Locale.US, "%,d", count.coerceAtLeast(0L))
+
+    /** Sum download counts across `.apk` release assets only, ignoring checksums/signatures/metadata. */
+    fun sumApkDownloadCounts(assets: List<com.openfree.store.model.ReleaseAsset>): Long =
+        assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            .sumOf { it.downloadCount.toLong().coerceAtLeast(0L) }
 
     /** Clean common markdown noise for readable release notes previews. */
     fun stripMarkdownLite(body: String): String {
@@ -771,11 +784,11 @@ object CatalogUtils {
         )
         AppSort.MostStarred -> apps.sortedWith(
             compareByDescending<StoreApp> { it.stars }
-                .thenByDescending { it.latestDownloads }
+                .thenByDescending { it.effectiveDownloads }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
         )
         AppSort.MostDownloaded -> apps.sortedWith(
-            compareByDescending<StoreApp> { it.latestDownloads }
+            compareByDescending<StoreApp> { it.effectiveDownloads }
                 .thenByDescending { it.stars }
                 .thenBy { it.name.lowercase(Locale.ROOT) }
         )

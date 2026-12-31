@@ -475,4 +475,30 @@ class CatalogUtilsTest {
         assertEquals("GitLab", gl.sourceLabel)
         assertEquals("Codeberg", cb.sourceLabel)
     }
+
+    @Test
+    fun countFormattingAndDownloadAggregation_areExactAndHonest() {
+        assertEquals("0", CatalogUtils.formatCountLong(0L))
+        assertEquals("0", CatalogUtils.formatCountLong(-5L))
+        assertEquals("950", CatalogUtils.formatCountLong(950L))
+        assertEquals("1.2k", CatalogUtils.formatCountLong(1_234L))
+        assertEquals("3.4M", CatalogUtils.formatCountLong(3_420_000L))
+        assertEquals("1.2B", CatalogUtils.formatCountLong(1_200_000_000L))
+        assertEquals("19,000,622", CatalogUtils.formatExactCount(19_000_622L))
+        assertEquals("0", CatalogUtils.formatExactCount(-10L))
+
+        val assets = listOf(
+            ReleaseAsset("app-arm64.apk", "https://example.com/1.apk", 100L, 1_500, 100, true),
+            ReleaseAsset("app-universal.APK", "https://example.com/2.APK", 120L, 500, 50, false),
+            ReleaseAsset("app.apk.sha256", "https://example.com/sum", 64L, 999, 0, false),
+            ReleaseAsset("source.tar.gz", "https://example.com/src", 500L, 250, 0, false)
+        )
+        assertEquals(2_000L, CatalogUtils.sumApkDownloadCounts(assets))
+
+        val withTotal = StoreApp("T", "p.t", "o/t", "Tools", "d", "MIT", false, "#000000", latestDownloads = 100, totalDownloads = 9_000L)
+        val latestOnly = StoreApp("L", "p.l", "o/l", "Tools", "d", "MIT", false, "#000000", latestDownloads = 500, totalDownloads = 0L)
+        assertEquals(listOf("p.t", "p.l"), CatalogUtils.sortApps(listOf(latestOnly, withTotal), com.openfree.store.model.AppSort.MostDownloaded).map { it.packageName })
+        assertEquals(9_000L, withTotal.effectiveDownloads)
+        assertEquals(500L, latestOnly.effectiveDownloads)
+    }
 }

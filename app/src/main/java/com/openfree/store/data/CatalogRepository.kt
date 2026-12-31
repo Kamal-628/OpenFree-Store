@@ -98,7 +98,9 @@ object CatalogRepository {
                 stars = o.optInt("stars", 0).coerceAtLeast(0),
                 latestDownloads = o.optInt("latestDownloads", 0).coerceAtLeast(0),
                 sourceType = o.optString("sourceType", "github").trim().ifBlank { "github" },
-                sourceUrl = o.optString("sourceUrl", "").trim()
+                sourceUrl = o.optString("sourceUrl", "").trim(),
+                totalDownloads = o.optLong("totalDownloads", 0L).coerceAtLeast(0L),
+                statsFetchedAt = o.optString("statsFetchedAt", "").trim()
             )
         }
     } catch (_: Exception) {
@@ -133,6 +135,8 @@ object CatalogRepository {
     fun getCachedRepoHealth(repo: String): RepoHealth? = repoHealthCache[repo]
 
     @Volatile private var githubRateLimitedUntilMs = 0L
+    private val etagCache = ConcurrentHashMap<String, String>()
+    private val etagBodyCache = ConcurrentHashMap<String, String>()
 
     private fun httpGet(url: String, accept: String = "application/json"): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -140,11 +144,15 @@ object CatalogRepository {
             instanceFollowRedirects = true
             setRequestProperty("Accept", accept)
             setRequestProperty("User-Agent", "OpenFree-Store/1.4")
+            etagCache[url]?.let { setRequestProperty("If-None-Match", it) }
             connectTimeout = 15_000
             readTimeout = 15_000
         }
         try {
             val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                etagBodyCache[url]?.let { return it }
+            }
             if (code !in 200..299) {
                 if ((code == 403 || code == 429) && url.contains("api.github.com")) {
                     val resetEpoch = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
@@ -164,7 +172,12 @@ object CatalogRepository {
                 }
                 throw IOException(friendly)
             }
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
+                etagCache[url] = etag
+                etagBodyCache[url] = body
+            }
+            return body
         } catch (e: UnknownHostException) {
             throw IOException("No internet connection. Check your network and retry.", e)
         } catch (e: SocketTimeoutException) {
@@ -472,6 +485,8 @@ object CatalogRepository {
     fun clearReleaseCache() {
         releaseCache.clear()
         repoHealthCache.clear()
+        etagCache.clear()
+        etagBodyCache.clear()
         try {
             appCacheDir?.let { File(it, RELEASE_CACHE_FILE).delete() }
         } catch (_: Exception) {}

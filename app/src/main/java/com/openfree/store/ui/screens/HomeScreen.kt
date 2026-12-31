@@ -71,8 +71,12 @@ fun HomeScreen(
     val baseCategories = remember(apps) { apps.map { it.category }.distinct().sorted() }
     val collections = remember { CatalogUtils.curatedCollections }
     val collectionCounts = remember(apps, collections) {
-        val pkgSet = apps.map { it.packageName }.toSet()
-        collections.associate { col -> col.id to col.packageNames.count { it in pkgSet } }
+        val byPkg = apps.associateBy { it.packageName }
+        collections.associate { col -> col.id to col.packageNames.count { it in byPkg } }
+    }
+    val collectionStars = remember(apps, collections) {
+        val byPkg = apps.associateBy { it.packageName }
+        collections.associate { col -> col.id to col.packageNames.sumOf { byPkg[it]?.stars ?: 0 } }
     }
     var activeCollection by remember { mutableStateOf<CuratedCollection?>(null) }
 
@@ -328,6 +332,15 @@ fun HomeScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (app.stars > 0) {
+                                    Spacer(Modifier.height(2.dp))
+                                    AppStatsRow(
+                                        stars = app.stars,
+                                        downloads = 0L,
+                                        iconSize = 10.dp,
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -351,6 +364,7 @@ fun HomeScreen(
                 items(collections, key = { it.id }) { col ->
                     val isSelected = activeCollection?.id == col.id
                     val count = collectionCounts[col.id] ?: 0
+                    val packStars = collectionStars[col.id] ?: 0
                     val cStart = parseHex(col.colorStartHex, colors.accent)
                     val cEnd = parseHex(col.colorEndHex, colors.accentTeal)
                     val colInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -377,11 +391,20 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    PillBadge(
-                                        text = "$count apps",
-                                        containerColor = Color.White.copy(alpha = 0.22f),
-                                        contentColor = Color.White
-                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        PillBadge(
+                                            text = "$count apps",
+                                            containerColor = Color.White.copy(alpha = 0.22f),
+                                            contentColor = Color.White
+                                        )
+                                        if (packStars > 0) {
+                                            PillBadge(
+                                                text = "★ ${CatalogUtils.formatCount(packStars)}",
+                                                containerColor = Color.White.copy(alpha = 0.16f),
+                                                contentColor = Color.White
+                                            )
+                                        }
+                                    }
                                     if (isSelected) {
                                         Icon(Icons.Default.CheckCircle, "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
@@ -487,6 +510,15 @@ fun HomeScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (app.stars > 0 || app.effectiveDownloads > 0L) {
+                                    Spacer(Modifier.height(5.dp))
+                                    AppStatsRow(
+                                        stars = app.stars,
+                                        downloads = app.effectiveDownloads,
+                                        iconSize = 12.dp,
+                                        fontSize = 11.sp
+                                    )
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 when {
                                     isInstalled -> PillBadge(
@@ -499,18 +531,6 @@ fun HomeScreen(
                                         containerColor = colors.accent.copy(alpha = 0.16f),
                                         contentColor = colors.accent
                                     )
-                                    app.stars > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = buildString {
-                                                append(CatalogUtils.formatCount(app.stars))
-                                                if (app.latestDownloads > 0) append(" • ↓ ${CatalogUtils.formatCount(app.latestDownloads)}")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.textMuted
-                                        )
-                                    }
                                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Default.Star, null, tint = colors.star, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))

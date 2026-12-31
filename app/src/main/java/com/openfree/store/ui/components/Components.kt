@@ -253,17 +253,18 @@ fun AppRow(
                             .background(catTint)
                     )
                     Text(
-                        text = buildString {
-                            append(app.category)
-                            append(" • ")
-                            append(app.license)
-                            if (app.stars > 0) append(" • ★ ${CatalogUtils.formatCount(app.stars)}")
-                            if (app.latestDownloads > 0) append(" • ↓ ${CatalogUtils.formatCount(app.latestDownloads)}")
-                        },
+                        text = "${app.category} • ${app.license}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (app.stars > 0 || app.effectiveDownloads > 0L) {
+                    Spacer(Modifier.height(2.dp))
+                    AppStatsRow(
+                        stars = app.stars,
+                        downloads = app.effectiveDownloads
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -425,6 +426,63 @@ fun PillBadge(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
+    }
+}
+
+/** Compact inline GitHub stars & APK downloads indicator using crisp vector icons. Omits zero/unavailable values honestly. */
+@Composable
+fun AppStatsRow(
+    stars: Int,
+    downloads: Long,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 12.dp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    textColor: Color = LocalOpenFreeColors.current.textMuted,
+    starTint: Color = LocalOpenFreeColors.current.star,
+    downloadTint: Color = LocalOpenFreeColors.current.accentTeal
+) {
+    if (stars <= 0 && downloads <= 0L) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (stars > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = "GitHub stars",
+                    tint = starTint,
+                    modifier = Modifier.size(iconSize)
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = CatalogUtils.formatCount(stars),
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = textColor,
+                    maxLines = 1
+                )
+            }
+        }
+        if (downloads > 0L) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = "APK downloads",
+                    tint = downloadTint,
+                    modifier = Modifier.size(iconSize)
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = CatalogUtils.formatCountLong(downloads),
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Medium,
+                    color = textColor,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
