@@ -22,7 +22,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
-import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
