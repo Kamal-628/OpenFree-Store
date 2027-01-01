@@ -60,7 +60,7 @@ fun ScreenshotGallery(
     val pagerState = rememberPagerState(pageCount = { screenshots.size })
 
     LaunchedEffect(pagerState) {
-        kotlinx.coroutines.flow.snapshotFlow { pagerState.currentPage }.collect { selectedIndex = it }
+        snapshotFlow { pagerState.currentPage }.collect { selectedIndex = it }
     }
     LaunchedEffect(selectedIndex, screenshots.size) {
         val target = ScreenshotGesturePolicy.clampPageIndex(selectedIndex, screenshots.size)
@@ -248,7 +248,7 @@ private fun FullscreenScreenshotDialog(
     var zoomResetRevision by remember(initialIndex) { mutableIntStateOf(0) }
 
     LaunchedEffect(pagerState) {
-        kotlinx.coroutines.flow.snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
+        snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
     }
     LaunchedEffect(pagerState.currentPage) {
         activeZoomScale = ScreenshotGesturePolicy.resetZoom().scale
