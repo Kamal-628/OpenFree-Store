@@ -1019,7 +1019,7 @@ object CatalogUtils {
         val expectedCert = rawExpectedCert?.let(::parseSha256Digest).orEmpty()
         if (rawExpectedCert != null && expectedCert.isEmpty()) return false
         if (expectedCert.isNotEmpty() && expectedCert !in archiveCerts) return false
-        if (installedCertSha256s != null &&
+        if (!installedCertSha256s.isNullOrEmpty() &&
             signingCertsMatch(installedCertSha256s, archiveCerts) != true
         ) return false
         return true
