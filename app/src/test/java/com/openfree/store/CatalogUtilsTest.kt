@@ -897,7 +897,6 @@ class CatalogUtilsTest {
             assertFalse(CatalogUtils.matchesSearch(ordinary, "shizuku"))
         }
 
-        @Test
         fun screenshotGesturePolicy_clampsIndexesResetsZoomAndArbitratesSwipes() {
             assertEquals(0, ScreenshotGesturePolicy.clampPageIndex(-1, 4))
             assertEquals(3, ScreenshotGesturePolicy.clampPageIndex(9, 4))
@@ -907,7 +906,7 @@ class CatalogUtilsTest {
             assertTrue(ScreenshotGesturePolicy.pagerSwipeEnabled(1.01f))
             assertFalse(ScreenshotGesturePolicy.pagerSwipeEnabled(1.02f))
         }
-        val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
+        shizukuModeParsingFilterAndSearch(); screenshotGesturePolicyAndZoomState(); val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
         assertEquals(1, hits.size)
         assertEquals("org.example.app4200", hits.first().packageName)
         assertEquals(60, CatalogUtils.paginateWindow(sampleApps, CatalogUtils.CATALOG_PAGE_SIZE).size)
