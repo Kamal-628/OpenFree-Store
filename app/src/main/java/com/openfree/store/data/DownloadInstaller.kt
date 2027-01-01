@@ -184,7 +184,12 @@ object DownloadInstaller {
     }
 
     @Suppress("DEPRECATION")
-    private fun hasSigningKeyMismatch(appContext: Context, packageName: String, apkFile: File): Boolean {
+    private fun verifyApkSigningIdentity(
+        appContext: Context,
+        packageName: String,
+        expectedCertSha256: String?,
+        apkFile: File
+    ): Boolean {
         return try {
             val pm = appContext.packageManager
             val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -192,20 +197,19 @@ object DownloadInstaller {
             } else {
                 android.content.pm.PackageManager.GET_SIGNATURES
             }
-            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return true
-            if (archiveInfo.packageName != null && archiveInfo.packageName != packageName) {
-                return true
-            }
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
             val installedInfo = try {
                 pm.getPackageInfo(packageName, flags)
-            } catch (_: Exception) {
-                return false // App not installed yet
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                null
             }
-            val match = CatalogUtils.signingCertsMatch(
-                certSha256Set(installedInfo),
-                certSha256Set(archiveInfo)
+            CatalogUtils.verifyApkIdentity(
+                expectedPackageName = packageName,
+                archivePackageName = archiveInfo.packageName,
+                archiveCertSha256s = certSha256Set(archiveInfo),
+                expectedCertSha256 = expectedCertSha256,
+                installedCertSha256s = installedInfo?.let(::certSha256Set)
             )
-            match == false
         } catch (_: Exception) {
             false
         }
@@ -293,7 +297,10 @@ object DownloadInstaller {
             onState(DownloadState.Failed(basicsErr ?: "Cached APK is corrupted.", fallbackUrl = app.releasePageFallbackUrl))
             return false
         }
-        return launchInstallIntent(appContext, app.packageName, file, cached.assetName, cached, app.releasePageFallbackUrl, onState)
+        return launchInstallIntent(
+            appContext, app.packageName, file, cached.assetName, cached,
+            app.releasePageFallbackUrl, app.signingCertSha256, onState
+        )
     }
 
     private fun launchInstallIntent(
@@ -303,6 +310,7 @@ object DownloadInstaller {
         displayName: String,
         cached: CachedApkInfo,
         fallbackUrl: String?,
+        expectedCertSha256: String?,
         onState: (DownloadState) -> Unit
     ): Boolean {
         // Verify self-updates match OpenFree Store's permanent RSA 4096 release certificate
@@ -316,11 +324,11 @@ object DownloadInstaller {
             )
             return false
         }
-        if (hasSigningKeyMismatch(appContext, packageName, file)) {
+        if (!verifyApkSigningIdentity(appContext, packageName, expectedCertSha256, file)) {
             val message = if (packageName == appContext.packageName) {
-                "Signing key mismatch (old debug vs permanent release key). Download the APK via your browser first (uninstalling deletes this app's cached copy), back up settings, uninstall once, then install the browser-downloaded APK."
+                "APK package or signing certificate could not be verified. Download blocked for safety."
             } else {
-                "Signing key mismatch (or package mismatch). In-place update would fail with INSTALL_FAILED_UPDATE_INCOMPATIBLE. Back up app data, uninstall the old copy once, then install."
+                "APK package or signing certificate does not match the catalog or installed app. Download blocked for safety."
             }
             onState(DownloadState.Failed(message, fallbackUrl = fallbackUrl))
             return false
@@ -334,11 +342,18 @@ object DownloadInstaller {
             onState(DownloadState.ReadyToInstall(displayName, cached))
             val install = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = android.content.ClipData.newRawUri("APK", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(install)
             true
         } catch (e: Exception) {
+            try {
+                appContext.revokeUriPermission(
+                    FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
             onState(
                 DownloadState.Failed(
                     "Could not open Android installer: ${e.message ?: "unknown error"}",
@@ -445,6 +460,11 @@ object DownloadInstaller {
                     fallbackName = app.name
                 )
                 handle.activeFileName = safeFileName
+                if (chosenAsset.sha256.isNotBlank() &&
+                    CatalogUtils.parseSha256Digest(chosenAsset.sha256).isEmpty()
+                ) {
+                    throw IOException("The release supplied an invalid SHA-256 digest; download blocked.")
+                }
                 val downloadDir = apkStorageDir(appContext)
                 val targetFile = File(downloadDir, safeFileName)
                 val tempFile = File(downloadDir, "$safeFileName.part")
@@ -620,6 +640,7 @@ object DownloadInstaller {
                         displayName = safeFileName,
                         cached = cached,
                         fallbackUrl = fallbackPage,
+                        expectedCertSha256 = app.signingCertSha256,
                         onState = { st ->
                             globalStateListener?.invoke(app.packageName, st)
                             onState(st)
@@ -666,7 +687,7 @@ object DownloadInstaller {
             if (handle.cancelFlag.get()) {
                 throw IOException("Download cancelled.")
             }
-            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+            if (!CatalogUtils.isSafeHttpsUrl(currentUrl)) {
                 throw IOException("Blocked non-HTTPS download URL.")
             }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {

@@ -8,6 +8,7 @@ import com.openfree.store.model.InstallActionMode
 import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
 import com.openfree.store.model.SelfUpdateDecision
+import com.openfree.store.model.ShizukuMode
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.SubmissionCheckItem
 import com.openfree.store.model.ThemeMode
@@ -25,8 +26,17 @@ import java.util.Locale
 
 object CatalogUtils {
     private const val MAX_HISTORY_ENTRIES = 25
+    const val MAX_CATALOG_APPS = 10_000
+    const val MAX_CATALOG_STRING_CHARS = 8_192
+    const val MAX_CATALOG_NAME_CHARS = 160
+    const val MAX_CATALOG_DESCRIPTION_CHARS = 4_000
+    const val MAX_CATALOG_URL_CHARS = 2_048
+    private const val MAX_CATALOG_BYTES = 16L * 1024 * 1024
 
     private val digitsRegex = Regex("\\d+")
+    private val packageNameRegex = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
+    private val ipLikeHostnameRegex = Regex("(?i)^(?:0x[0-9a-f]+|[0-9]+)(?:\\.(?:0x[0-9a-f]+|[0-9]+))*$")
+    private const val VERIFIED_IDN_REPOSITORY_HOST = "git.fabian.xn--laptre-kxa.eu"
     private val allWordRegex = Regex("(^|[^a-z0-9])all([^a-z0-9]|$)")
     private val x86OnlyRegex = Regex("(?<![a-z0-9])x86(?![_\\-]?64|[a-z0-9])")
     private val x64Regex = Regex("(?<![a-z0-9])(x86[_\\-]?64|amd64|x64)(?![a-z0-9])")
@@ -846,12 +856,181 @@ object CatalogUtils {
     fun isRedirectStatus(code: Int): Boolean =
         code == 301 || code == 302 || code == 303 || code == 307 || code == 308
 
+    /** Accept only well-formed HTTPS URLs with public-looking hostnames and no URL credentials. */
+    fun isSafeHttpsUrl(raw: String): Boolean {
+        if (raw.isBlank() || raw.length > MAX_CATALOG_URL_CHARS || raw.any { it.isWhitespace() || it.isISOControl() }) {
+            return false
+        }
+        return try {
+            val uri = URI(raw)
+            if (!uri.isAbsolute || !uri.scheme.equals("https", ignoreCase = true) || uri.rawUserInfo != null) {
+                return false
+            }
+            val host = uri.host?.removeSurrounding("[", "]")?.trimEnd('.')?.lowercase(Locale.ROOT)
+                ?: return false
+            if (host.isBlank() ||
+                (':' !in host && !isValidDnsHostname(host)) ||
+                (host.contains("xn--") && host != VERIFIED_IDN_REPOSITORY_HOST) ||
+                isLocalHostname(host) || isPrivateIpLiteral(host)
+            ) {
+                return false
+            }
+            uri.port == -1 || uri.port in 1..65535
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isValidDnsHostname(host: String): Boolean {
+        if (!host.contains('.') || host.length > 253) return false
+        return host.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first() != '-' && label.last() != '-' &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
+    }
+
+    private fun isLocalHostname(host: String): Boolean =
+        host == "localhost" ||
+            host.endsWith(".localhost") ||
+            host.endsWith(".local") ||
+            host.endsWith(".internal") ||
+            host.endsWith(".test") ||
+            host.endsWith(".invalid") ||
+            host == "localtest.me" ||
+            host.endsWith(".localtest.me") ||
+            host == "nip.io" ||
+            host.endsWith(".nip.io") ||
+            host == "sslip.io" ||
+            host.endsWith(".sslip.io") ||
+            host == "lvh.me" ||
+            host.endsWith(".lvh.me")
+
+    private fun isPrivateIpLiteral(host: String): Boolean {
+        if (host.contains(':')) {
+            val address = try {
+                java.net.InetAddress.getByName(host)
+            } catch (_: Exception) {
+                return true
+            }
+            val bytes = address.address
+            val ipv4Mapped = bytes.size == 16 &&
+                bytes.take(10).all { it == 0.toByte() } &&
+                bytes[10] == 0xff.toByte() && bytes[11] == 0xff.toByte()
+            return if (ipv4Mapped) isPrivateIpv4(bytes.takeLast(4).map { it.toInt() and 0xff }) else {
+                address.isAnyLocalAddress || address.isLoopbackAddress ||
+                    address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                    address.isMulticastAddress || (bytes[0].toInt() and 0xfe) == 0xfc
+            }
+        }
+        if (!ipLikeHostnameRegex.matches(host)) return false
+        val rawOctets = host.split('.')
+        if (rawOctets.size != 4 || rawOctets.any { it.startsWith("0x", ignoreCase = true) }) return true
+        if (rawOctets.any { it.length > 1 && it.startsWith('0') }) return true
+        val octets = rawOctets.mapNotNull { it.toIntOrNull() }
+        return octets.size != 4 || octets.any { it !in 0..255 } || isPrivateIpv4(octets)
+    }
+
+    private fun isPrivateIpv4(octets: List<Int>): Boolean {
+        if (octets.size != 4) return true
+        val (a, b) = octets
+        return a == 0 || a == 10 || a == 127 || a >= 224 ||
+            (a == 169 && b == 254) ||
+            (a == 172 && b in 16..31) ||
+            (a == 100 && b in 64..127) ||
+            (a == 192 && (
+                b == 168 ||
+                    (b == 0 && octets[2] in setOf(0, 2)) ||
+                    (b == 88 && octets[2] == 99)
+                )) ||
+            (a == 198 && (b in 18..19 || (b == 51 && octets[2] == 100))) ||
+            (a == 203 && b == 0 && octets[2] == 113)
+    }
+
+    fun isValidCatalogRecord(
+        name: String,
+        packageName: String,
+        repo: String,
+        sourceType: String,
+        description: String,
+        iconUrl: String,
+        avatarUrl: String,
+        sourceUrl: String,
+        repoUrl: String,
+        screenshots: List<String>
+    ): Boolean {
+        if (name.isBlank() || name.length > MAX_CATALOG_NAME_CHARS ||
+            description.isBlank() || description.length > MAX_CATALOG_DESCRIPTION_CHARS ||
+            packageName.length > 255 || !packageNameRegex.matches(packageName) ||
+            repo.isBlank() || repo.length > 200 ||
+            sourceUrl.length > MAX_CATALOG_URL_CHARS || repoUrl.length > MAX_CATALOG_URL_CHARS ||
+            iconUrl.length > MAX_CATALOG_URL_CHARS || avatarUrl.length > MAX_CATALOG_URL_CHARS ||
+            screenshots.size > MAX_SCREENSHOTS_PER_APP ||
+            screenshots.any { it.length > MAX_CATALOG_URL_CHARS }
+        ) return false
+        val source = sourceType.lowercase(Locale.ROOT)
+        if (source !in setOf("github", "fdroid", "izzyondroid", "codeberg", "gitlab", "direct")) return false
+        if (source == "github") {
+            if (!validateRepoSlug(repo)) return false
+        } else if (!validateSourceRepoSlug(repo)) {
+            return false
+        }
+        val sourceReferenceValid = when (source) {
+            "fdroid", "izzyondroid" -> sourceUrl.isEmpty() || sourceUrl == packageName
+            "codeberg", "gitlab" -> sourceUrl.isEmpty() || sourceUrl == repo ||
+                (isSafeHttpsUrl(sourceUrl) &&
+                    hasUrlHost(sourceUrl, if (source == "codeberg") "codeberg.org" else "gitlab.com"))
+            "github" -> sourceUrl.isEmpty() ||
+                (isSafeHttpsUrl(sourceUrl) && hasUrlHost(sourceUrl, "github.com"))
+            else -> sourceUrl.isEmpty() || isSafeHttpsUrl(sourceUrl)
+        }
+        val repoUrlValid = repoUrl.isEmpty() ||
+            (isSafeHttpsUrl(repoUrl) &&
+                (source == "direct" ||
+                    hasUrlHost(repoUrl, if (source == "codeberg") "codeberg.org" else if (source == "gitlab") "gitlab.com" else "github.com") ||
+                    (source == "github" && hasUrlHost(repoUrl, VERIFIED_IDN_REPOSITORY_HOST))))
+        return isSafeHttpsUrl(iconUrl) &&
+            isSafeHttpsUrl(avatarUrl) &&
+            sourceReferenceValid &&
+            repoUrlValid &&
+            screenshots.all(::isSafeHttpsUrl)
+    }
+
+    private fun hasUrlHost(url: String, expectedHost: String): Boolean =
+        try {
+            URI(url).host?.equals(expectedHost, ignoreCase = true) == true
+        } catch (_: Exception) {
+            false
+        }
+
+    /** A parse failure or unavailable signer is never treated as a successful APK identity check. */
+    fun verifyApkIdentity(
+        expectedPackageName: String,
+        archivePackageName: String?,
+        archiveCertSha256s: Set<String>,
+        expectedCertSha256: String?,
+        installedCertSha256s: Set<String>? = null
+    ): Boolean {
+        if (expectedPackageName.isBlank() || archivePackageName != expectedPackageName ||
+            archiveCertSha256s.isEmpty()
+        ) return false
+        val archiveCerts = archiveCertSha256s.map { it.lowercase(Locale.ROOT) }.toSet()
+        val rawExpectedCert = expectedCertSha256?.takeIf { it.isNotBlank() }
+        val expectedCert = rawExpectedCert?.let(::parseSha256Digest).orEmpty()
+        if (rawExpectedCert != null && expectedCert.isEmpty()) return false
+        if (expectedCert.isNotEmpty() && expectedCert !in archiveCerts) return false
+        if (installedCertSha256s != null &&
+            signingCertsMatch(installedCertSha256s, archiveCerts) != true
+        ) return false
+        return true
+    }
+
     /** Resolve absolute or relative Location header safely, allowing HTTPS targets only. */
     fun resolveHttpRedirect(currentUrl: String, locationHeader: String?): String? {
         if (locationHeader.isNullOrBlank()) return null
         return try {
             val resolved = java.net.URI(currentUrl).resolve(locationHeader.trim()).toString()
-            if (resolved.startsWith("https://", ignoreCase = true)) resolved else null
+            resolved.takeIf(::isSafeHttpsUrl)
         } catch (_: Exception) {
             null
         }
@@ -893,8 +1072,9 @@ object CatalogUtils {
         return true to null
     }
 
-    /** Verify SHA-256 hex digest when expectedDigest is provided (empty expectedDigest passes honestly). */
+    /** Verify a supplied SHA-256 digest; no digest is tolerated, but a malformed supplied digest fails closed. */
     fun verifySha256Match(actualHex: String, expectedDigest: String): Boolean {
+        if (expectedDigest.isNotBlank() && parseSha256Digest(expectedDigest).isEmpty()) return false
         val expected = parseSha256Digest(expectedDigest)
         if (expected.isEmpty()) return true
         return parseSha256Digest(actualHex) == expected
@@ -1249,8 +1429,12 @@ object CatalogUtils {
         description: String,
         repo: String,
         packageName: String,
-        sourceLabel: String
-    ): String = "$name\n$category\n$license\n$description\n$repo\n$packageName\n$sourceLabel".lowercase(Locale.ROOT)
+        sourceLabel: String,
+        shizukuMode: ShizukuMode = ShizukuMode.NONE
+    ): String = buildString {
+        append("$name\n$category\n$license\n$description\n$repo\n$packageName\n$sourceLabel")
+        if (shizukuMode != ShizukuMode.NONE) append("\nShizuku")
+    }.lowercase(Locale.ROOT)
 
     /** Fast multi-token search across precomputed search index (falls back cleanly if unset). */
     fun matchesSearch(app: StoreApp, rawQuery: String): Boolean {
@@ -1259,13 +1443,18 @@ object CatalogUtils {
         val index = app.precomputedSearchIndex.ifEmpty {
             buildSearchIndex(
                 app.name, app.category, app.license, app.description,
-                app.repo, app.packageName, app.sourceLabel
+                app.repo, app.packageName, app.sourceLabel, app.shizukuMode
             )
         }
         val lower = trimmed.lowercase(Locale.ROOT)
         if (' ' !in lower) return lower in index
         return lower.split(' ').all { token -> token.isEmpty() || token in index }
     }
+
+    fun filterShizukuApps(apps: List<StoreApp>, mode: ShizukuMode? = null): List<StoreApp> =
+        apps.filter { app ->
+            app.shizukuMode != ShizukuMode.NONE && (mode == null || app.shizukuMode == mode)
+        }
 
     /** Honest community-stat formatter returning "Unknown" when unavailable instead of fabricating values. */
     fun formatStatOrUnknown(count: Long, noun: String): String =
@@ -1280,8 +1469,7 @@ object CatalogUtils {
         val result = ArrayList<String>(minOf(urls.size, maxCount))
         for (raw in urls) {
             val cleaned = raw.trim()
-            if (!cleaned.startsWith("https://", ignoreCase = true)) continue
-            if (cleaned.length < 12 || cleaned.contains(" ") || cleaned.contains("#")) continue
+            if (!isSafeHttpsUrl(cleaned) || cleaned.length < 12 || cleaned.contains("#")) continue
             if (seenLower.add(cleaned.lowercase(Locale.ROOT))) {
                 result.add(cleaned)
                 if (result.size >= maxCount) break

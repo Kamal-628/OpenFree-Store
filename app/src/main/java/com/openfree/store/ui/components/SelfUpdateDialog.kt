@@ -198,7 +198,7 @@ fun SelfUpdateDialog(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(st.message, style = MaterialTheme.typography.bodySmall, color = colors.error)
                                 val fb = st.fallbackUrl ?: release.pageUrl
-                                if (fb.startsWith("https://", ignoreCase = true)) {
+                                if (com.openfree.store.data.CatalogUtils.isSafeHttpsUrl(fb)) {
                                     TextButton(
                                         onClick = { com.openfree.store.data.CatalogRepository.openUrl(context, fb) },
                                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)

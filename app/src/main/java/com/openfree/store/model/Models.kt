@@ -2,6 +2,20 @@ package com.openfree.store.model
 
 import androidx.compose.runtime.Immutable
 
+enum class ShizukuMode {
+    NONE,
+    REQUIRED,
+    OPTIONAL;
+
+    companion object {
+        fun fromValue(value: String?): ShizukuMode = when (value?.trim()?.lowercase(java.util.Locale.ROOT)) {
+            "required" -> REQUIRED
+            "optional" -> OPTIONAL
+            else -> NONE
+        }
+    }
+}
+
 @Immutable
 data class StoreApp(
     val name: String,
@@ -24,11 +38,13 @@ data class StoreApp(
     val version: String = "",
     val antiFeatures: List<String> = emptyList(),
     val screenshots: List<String> = emptyList(),
+    val shizukuMode: ShizukuMode = ShizukuMode.NONE,
     val precomputedMetaLine: String = "",
     val precomputedStarsLabel: String = "",
     val precomputedDownloadsLabel: String = "",
     val precomputedMonogram: String = "",
-    val precomputedSearchIndex: String = ""
+    val precomputedSearchIndex: String = "",
+    val signingCertSha256: String? = null
 ) {
     val effectiveDownloads: Long
         get() = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()

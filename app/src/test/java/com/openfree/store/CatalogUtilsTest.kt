@@ -1,6 +1,8 @@
 package com.openfree.store
 
 import com.openfree.store.data.CatalogUtils
+import com.openfree.store.data.ScreenshotGesturePolicy
+import com.openfree.store.data.ScreenshotZoomState
 import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.DownloadState
 import com.openfree.store.model.InstallActionMode
@@ -9,6 +11,7 @@ import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
 import com.openfree.store.model.SelfUpdateDecision
 import com.openfree.store.model.StoreApp
+import com.openfree.store.model.ShizukuMode
 import com.openfree.store.model.ThemeMode
 import com.openfree.store.model.UpdateHistoryEntry
 import com.openfree.store.model.UserBackupData
@@ -219,7 +222,7 @@ class CatalogUtilsTest {
         val file = candidates.firstOrNull { it.exists() }
             ?: error("catalog.json not found from working directory")
         val arr = JSONArray(file.readText())
-        assertTrue("Catalog should contain at least 100 verified apps, got ${arr.length()}", arr.length() >= 100)
+        assertEquals("Unexpected catalog count", 6_022, arr.length())
         val seenPkgs = mutableSetOf<String>()
         val seenRepos = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
@@ -232,6 +235,23 @@ class CatalogUtilsTest {
             val srcType = obj.optString("sourceType", "github").ifBlank { "github" }
             val desc = obj.optString("description", "")
             val srcUrl = obj.optString("sourceUrl", "")
+            assertTrue(
+                "Unsafe or invalid catalog record: $name ($pkg)",
+                CatalogUtils.isValidCatalogRecord(
+                    name = name,
+                    packageName = pkg,
+                    repo = repo,
+                    sourceType = srcType,
+                    description = desc,
+                    iconUrl = obj.optString("iconUrl", ""),
+                    avatarUrl = obj.optString("avatarUrl", ""),
+                    sourceUrl = srcUrl,
+                    repoUrl = repoUrl,
+                    screenshots = obj.optJSONArray("screenshots")?.let { shots ->
+                        (0 until shots.length()).map { shots.getString(it) }
+                    }.orEmpty()
+                )
+            )
             assertTrue("Name blank at index $i", name.isNotBlank())
             assertTrue("Duplicate packageName: $pkg", seenPkgs.add(pkg.lowercase()))
             assertTrue("Duplicate repo: $repo", seenRepos.add(repo.lowercase()))
@@ -630,6 +650,8 @@ class CatalogUtilsTest {
         assertEquals(githubHop, CatalogUtils.resolveHttpRedirect("https://github.com/a/b/releases/download/v1.4.2/app.apk", githubHop))
         assertEquals("https://github.com/new/path.apk", CatalogUtils.resolveHttpRedirect("https://github.com/old/a.apk", "/new/path.apk"))
         assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", "http://insecure.example.com/a.apk"))
+        assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", "https://user:pass@example.com/a.apk"))
+        assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", "https://127.0.0.1/a.apk"))
         assertEquals(null, CatalogUtils.resolveHttpRedirect("https://github.com/a.apk", ""))
 
         val now = 1_000_000_000L
@@ -637,6 +659,95 @@ class CatalogUtilsTest {
         assertEquals(3600L, CatalogUtils.parseRetryAfterSeconds("99999", null, now))
         assertEquals(120L, CatalogUtils.parseRetryAfterSeconds(null, ((now + 120_000L) / 1000L).toString(), now))
         assertEquals(null, CatalogUtils.parseRetryAfterSeconds(null, null, now))
+    }
+
+    @Test
+    fun safeHttpsAndCatalogValidation_rejectHostileUrlsAndOversizedFields() {
+        assertTrue(CatalogUtils.isSafeHttpsUrl("https://github.com/openfree/store"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("http://github.com/openfree/store"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("javascript:alert(1)"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("data:text/html,hi"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("file:///etc/passwd"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("intent://example.com/#Intent;end"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://user:pass@example.com/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://localhost/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://printer/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://10.0.0.1/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://0177.0.0.1/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://0x7f.0x0.0x0.0x1/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://[::1]/app.apk"))
+        assertFalse(CatalogUtils.isSafeHttpsUrl("https://xn--e1afmkfd.example/app.apk"))
+
+        val validRecord = mapOf(
+            "name" to "Example",
+            "packageName" to "org.example.app",
+            "repo" to "owner/example",
+            "sourceType" to "github",
+            "description" to "Open-source app",
+            "iconUrl" to "https://raw.githubusercontent.com/owner/example/main/icon.png",
+            "avatarUrl" to "https://github.com/owner.png",
+            "sourceUrl" to "",
+            "repoUrl" to "",
+            "screenshots" to emptyList<String>()
+        )
+        fun validate(overrides: Map<String, Any?> = emptyMap()): Boolean {
+            val values = validRecord + overrides
+            @Suppress("UNCHECKED_CAST")
+            return CatalogUtils.isValidCatalogRecord(
+                name = values.getValue("name") as String,
+                packageName = values.getValue("packageName") as String,
+                repo = values.getValue("repo") as String,
+                sourceType = values.getValue("sourceType") as String,
+                description = values.getValue("description") as String,
+                iconUrl = values.getValue("iconUrl") as String,
+                avatarUrl = values.getValue("avatarUrl") as String,
+                sourceUrl = values.getValue("sourceUrl") as String,
+                repoUrl = values.getValue("repoUrl") as String,
+                screenshots = values.getValue("screenshots") as List<String>
+            )
+        }
+        assertTrue(validate())
+        assertFalse(validate(mapOf("iconUrl" to "https://127.0.0.1/icon.png")))
+        assertFalse(validate(mapOf("screenshots" to listOf("https://user:pass@example.com/shot.png"))))
+        assertFalse(validate(mapOf("packageName" to "org.example;intent://evil")))
+        assertFalse(validate(mapOf("description" to "x".repeat(CatalogUtils.MAX_CATALOG_DESCRIPTION_CHARS + 1))))
+    }
+
+    @Test
+    fun apkIdentityVerification_failsClosedOnUnavailableOrMismatchedIdentity() {
+        val expectedCert = "a".repeat(64)
+        val otherCert = "b".repeat(64)
+        assertTrue(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.example.app", setOf(expectedCert), expectedCert
+            )
+        )
+        assertFalse(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.attacker.app", setOf(expectedCert), expectedCert
+            )
+        )
+        assertFalse(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.example.app", setOf(otherCert), expectedCert
+            )
+        )
+        assertFalse(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.example.app", emptySet(), null
+            )
+        )
+        assertFalse(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.example.app", setOf(expectedCert), null,
+                installedCertSha256s = setOf(otherCert)
+            )
+        )
+        assertFalse(
+            CatalogUtils.verifyApkIdentity(
+                "org.example.app", "org.example.app", setOf(expectedCert), "not-a-hash"
+            )
+        )
     }
 
     @Test
@@ -656,6 +767,7 @@ class CatalogUtilsTest {
         assertEquals("", CatalogUtils.parseSha256Digest("sha256:not-a-valid-hash"))
         assertTrue(CatalogUtils.verifySha256Match(validSha, "sha256:$validSha"))
         assertFalse(CatalogUtils.verifySha256Match("0".repeat(64), "sha256:$validSha"))
+        assertFalse(CatalogUtils.verifySha256Match(validSha, "sha256:invalid"))
         assertTrue(CatalogUtils.verifySha256Match("0".repeat(64), "")) // honest pass when API has no digest
 
         // Retry state machine & self-update version detection (1.4.0 -> 1.4.1 / 1.4.2)
@@ -766,6 +878,35 @@ class CatalogUtilsTest {
                     name, cat, lic, "Sample FOSS app $i", "org/app$i", "org.example.app$i", src
                 )
             )
+        }
+
+        @Test
+        fun shizukuModeParsingFilteringAndSearch_areSafeAndExplicit() {
+            assertEquals(ShizukuMode.REQUIRED, ShizukuMode.fromValue("required"))
+            assertEquals(ShizukuMode.OPTIONAL, ShizukuMode.fromValue(" OPTIONAL "))
+            assertEquals(ShizukuMode.NONE, ShizukuMode.fromValue(null))
+            assertEquals(ShizukuMode.NONE, ShizukuMode.fromValue("future-value"))
+
+            val required = StoreApp("Canta", "p.required", "owner/canta", "Tools", "d", "GPL-3.0", false, "#000000", shizukuMode = ShizukuMode.REQUIRED)
+            val optional = StoreApp("Hail", "p.optional", "owner/hail", "Tools", "d", "GPL-3.0", false, "#000000", shizukuMode = ShizukuMode.OPTIONAL)
+            val ordinary = StoreApp("Notes", "p.none", "owner/notes", "Tools", "d", "MIT", false, "#000000")
+
+            assertEquals(listOf(required, optional), CatalogUtils.filterShizukuApps(listOf(required, optional, ordinary)))
+            assertEquals(listOf(required), CatalogUtils.filterShizukuApps(listOf(required, optional, ordinary), ShizukuMode.REQUIRED))
+            assertEquals(listOf(optional), CatalogUtils.filterShizukuApps(listOf(required, optional, ordinary), ShizukuMode.OPTIONAL))
+            assertTrue(CatalogUtils.matchesSearch(required, "shizuku"))
+            assertFalse(CatalogUtils.matchesSearch(ordinary, "shizuku"))
+        }
+
+        @Test
+        fun screenshotGesturePolicy_clampsIndexesResetsZoomAndArbitratesSwipes() {
+            assertEquals(0, ScreenshotGesturePolicy.clampPageIndex(-1, 4))
+            assertEquals(3, ScreenshotGesturePolicy.clampPageIndex(9, 4))
+            assertEquals(0, ScreenshotGesturePolicy.clampPageIndex(9, 0))
+            assertEquals(ScreenshotZoomState(), ScreenshotGesturePolicy.resetZoom())
+            assertTrue(ScreenshotGesturePolicy.pagerSwipeEnabled(1f))
+            assertTrue(ScreenshotGesturePolicy.pagerSwipeEnabled(1.01f))
+            assertFalse(ScreenshotGesturePolicy.pagerSwipeEnabled(1.02f))
         }
         val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
         assertEquals(1, hits.size)

@@ -6,11 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.openfree.store.data.ScreenshotGesturePolicy
 import com.openfree.store.data.ScreenshotLoader
 import com.openfree.store.model.StoreApp
 import com.openfree.store.ui.theme.LocalOpenFreeColors
@@ -56,7 +55,17 @@ fun ScreenshotGallery(
 
     val colors = LocalOpenFreeColors.current
     var viewerInitialIndex by remember(app.packageName) { mutableIntStateOf(-1) }
+    var selectedIndex by remember(app.packageName) { mutableIntStateOf(0) }
     val sourceLabel = remember(screenshots) { app.screenshotsSourceLabel }
+    val pagerState = rememberPagerState(pageCount = { screenshots.size })
+
+    LaunchedEffect(pagerState) {
+        kotlinx.coroutines.flow.snapshotFlow { pagerState.currentPage }.collect { selectedIndex = it }
+    }
+    LaunchedEffect(selectedIndex, screenshots.size) {
+        val target = ScreenshotGesturePolicy.clampPageIndex(selectedIndex, screenshots.size)
+        if (pagerState.currentPage != target) pagerState.animateScrollToPage(target)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         SectionTitle(
@@ -64,22 +73,43 @@ fun ScreenshotGallery(
             subtitle = "Official via $sourceLabel (${screenshots.size}) • Tap to enlarge",
             modifier = Modifier.padding(horizontal = 0.dp)
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+        HorizontalPager(
+            state = pagerState,
+            key = { screenshots[it] },
+            pageSpacing = 10.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(screenshots, key = { idx, url -> "${idx}_$url" }) { index, url ->
+            val index = it
+            Box(
+                modifier = Modifier.fillMaxWidth().height(228.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 ScreenshotThumbnailCard(
-                    url = url,
+                    url = screenshots[index],
                     appName = app.name,
                     index = index,
                     total = screenshots.size,
                     borderColor = colors.cardBorder,
                     surfaceColor = colors.surfaceElevated,
-                    onClick = { viewerInitialIndex = index }
+                    onClick = {
+                        selectedIndex = index
+                        viewerInitialIndex = index
+                    }
                 )
             }
         }
+        ScreenshotPageIndicator(
+            currentPage = pagerState.currentPage,
+            pageCount = screenshots.size,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
+        )
+        Text(
+            text = "${pagerState.currentPage + 1} / ${screenshots.size}",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp)
+        )
     }
 
     if (viewerInitialIndex in screenshots.indices) {
@@ -88,8 +118,32 @@ fun ScreenshotGallery(
             screenshots = screenshots,
             initialIndex = viewerInitialIndex,
             sourceLabel = sourceLabel,
+            onPageChanged = { selectedIndex = it },
             onDismiss = { viewerInitialIndex = -1 }
         )
+    }
+}
+
+@Composable
+private fun ScreenshotPageIndicator(
+    currentPage: Int,
+    pageCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalOpenFreeColors.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(pageCount) { index ->
+            Box(
+                modifier = Modifier
+                    .size(if (index == currentPage) 8.dp else 6.dp)
+                    .clip(CircleShape)
+                    .background(if (index == currentPage) colors.accent else colors.textMuted.copy(alpha = 0.45f))
+            )
+        }
     }
 }
 
@@ -185,9 +239,21 @@ private fun FullscreenScreenshotDialog(
     screenshots: List<String>,
     initialIndex: Int,
     sourceLabel: String,
+    onPageChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { screenshots.size })
+    val safeInitialIndex = ScreenshotGesturePolicy.clampPageIndex(initialIndex, screenshots.size)
+    val pagerState = rememberPagerState(initialPage = safeInitialIndex, pageCount = { screenshots.size })
+    var activeZoomScale by remember(initialIndex) { mutableFloatStateOf(1f) }
+    var zoomResetRevision by remember(initialIndex) { mutableIntStateOf(0) }
+
+    LaunchedEffect(pagerState) {
+        kotlinx.coroutines.flow.snapshotFlow { pagerState.currentPage }.collect { onPageChanged(it) }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        activeZoomScale = ScreenshotGesturePolicy.resetZoom().scale
+        zoomResetRevision++
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -199,11 +265,16 @@ private fun FullscreenScreenshotDialog(
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = ScreenshotGesturePolicy.pagerSwipeEnabled(activeZoomScale),
+                key = { screenshots[it] },
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 ZoomableScreenshotPage(
                     url = screenshots[page],
-                    contentDescription = "$appName screenshot ${page + 1} of ${screenshots.size}"
+                    contentDescription = "$appName screenshot ${page + 1} of ${screenshots.size}",
+                    isActive = page == pagerState.currentPage,
+                    resetRevision = zoomResetRevision,
+                    onScaleChanged = { if (page == pagerState.currentPage) activeZoomScale = it }
                 )
             }
 
@@ -246,11 +317,18 @@ private fun FullscreenScreenshotDialog(
                     .navigationBarsPadding()
                     .padding(bottom = 18.dp)
             ) {
-                Text(
-                    text = "Swipe to browse • Double-tap or pinch to zoom",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ScreenshotPageIndicator(
+                        currentPage = pagerState.currentPage,
+                        pageCount = screenshots.size
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Swipe to browse • Pinch to zoom",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp
+                    )
+                }
             }
         }
     }
@@ -259,7 +337,10 @@ private fun FullscreenScreenshotDialog(
 @Composable
 private fun ZoomableScreenshotPage(
     url: String,
-    contentDescription: String
+    contentDescription: String,
+    isActive: Boolean,
+    resetRevision: Int,
+    onScaleChanged: (Float) -> Unit
 ) {
     val context = LocalContext.current
     var bitmap by remember(url) {
@@ -271,6 +352,15 @@ private fun ZoomableScreenshotPage(
     var failed by remember(url) { mutableStateOf(false) }
     var scale by remember(url) { mutableFloatStateOf(1f) }
     var offset by remember(url) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(resetRevision) {
+        val reset = ScreenshotGesturePolicy.resetZoom()
+        scale = reset.scale
+        offset = Offset(reset.offsetX, reset.offsetY)
+    }
+    LaunchedEffect(scale, isActive) {
+        if (isActive) onScaleChanged(scale)
+    }
 
     DisposableEffect(url) {
         val cancelled = AtomicBoolean(false)
@@ -291,31 +381,78 @@ private fun ZoomableScreenshotPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(url) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (scale > 1.2f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            scale = 2.5f
+            .pointerInput(url, resetRevision) {
+                var previousTapTime = 0L
+                var previousTapPosition = Offset.Zero
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var moved = false
+                    var usedMultiplePointers = false
+                    var previousCentroid: Offset? = null
+                    var previousSpan = 0f
+                    var lastEventTime = down.uptimeMillis
+                    var anyPressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        lastEventTime = event.changes.maxOfOrNull { it.uptimeMillis } ?: lastEventTime
+                        val pointers = event.changes.filter { it.pressed }
+                        if (pointers.size > 1) usedMultiplePointers = true
+                        val tracked = event.changes.firstOrNull { it.id == down.id }
+                        if (tracked != null && (tracked.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true
                         }
-                    }
-                )
-            }
-            .pointerInput(url) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 4f)
-                    scale = nextScale
-                    offset = if (nextScale <= 1.01f) {
-                        Offset.Zero
-                    } else {
-                        val maxX = (size.width * (nextScale - 1f)) / 2f
-                        val maxY = (size.height * (nextScale - 1f)) / 2f
-                        Offset(
-                            x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            y = (offset.y + pan.y).coerceIn(-maxY, maxY)
-                        )
+                        if ((pointers.size >= 2 || scale > 1.01f) && pointers.isNotEmpty()) {
+                            val centroid = Offset(
+                                pointers.map { it.position.x }.average().toFloat(),
+                                pointers.map { it.position.y }.average().toFloat()
+                            )
+                            val span = pointers.map { (it.position - centroid).getDistance() }.average().toFloat()
+                            val zoom = if (pointers.size >= 2 && previousSpan > 0f) {
+                                span / previousSpan
+                            } else {
+                                1f
+                            }
+                            val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                            val pan = previousCentroid?.let { centroid - it } ?: Offset.Zero
+                            scale = nextScale
+                            if (nextScale <= 1.01f) {
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = (size.width * (nextScale - 1f)) / 2f
+                                val maxY = (size.height * (nextScale - 1f)) / 2f
+                                offset = Offset(
+                                    x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                    y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+                                )
+                            }
+                            pointers.forEach { change ->
+                                if (change.position != change.previousPosition) change.consume()
+                            }
+                            previousCentroid = centroid
+                            previousSpan = span
+                        } else {
+                            previousCentroid = null
+                            previousSpan = 0f
+                        }
+                        anyPressed = event.changes.any { it.pressed }
+                    } while (anyPressed)
+
+                    if (!moved && !usedMultiplePointers) {
+                        val doubleTap = lastEventTime - previousTapTime in 1..android.view.ViewConfiguration.getDoubleTapTimeout().toLong() &&
+                            (down.position - previousTapPosition).getDistance() <= viewConfiguration.touchSlop * 2f
+                        if (doubleTap) {
+                            if (scale > 1.2f) {
+                                val reset = ScreenshotGesturePolicy.resetZoom()
+                                scale = reset.scale
+                                offset = Offset(reset.offsetX, reset.offsetY)
+                            } else {
+                                scale = 2.5f
+                            }
+                            previousTapTime = 0L
+                        } else {
+                            previousTapTime = lastEventTime
+                            previousTapPosition = down.position
+                        }
                     }
                 }
             },

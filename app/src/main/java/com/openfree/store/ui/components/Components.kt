@@ -275,6 +275,18 @@ fun AppRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                if (app.shizukuMode != com.openfree.store.model.ShizukuMode.NONE) {
+                    Spacer(Modifier.height(4.dp))
+                    PillBadge(
+                        text = if (app.shizukuMode == com.openfree.store.model.ShizukuMode.REQUIRED) {
+                            "Requires Shizuku"
+                        } else {
+                            "Shizuku optional"
+                        },
+                        containerColor = colors.accent.copy(alpha = 0.14f),
+                        contentColor = colors.accent
+                    )
+                }
                 if (app.stars > 0 || app.effectiveDownloads > 0L) {
                     Spacer(Modifier.height(2.dp))
                     AppStatsRow(

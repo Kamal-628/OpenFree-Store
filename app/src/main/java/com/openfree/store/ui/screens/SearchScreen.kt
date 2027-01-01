@@ -18,6 +18,7 @@ import com.openfree.store.model.AppSort
 import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
+import com.openfree.store.model.ShizukuMode
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.AppRow
 import com.openfree.store.ui.components.EmptyState
@@ -69,22 +70,26 @@ fun SearchScreen(
         listOf("All") + present
     }
 
-    val results = remember(apps, debouncedQuery, filterMode, sourceFilter, pureFossOnly, licenseFilter, sort, installedMap, cachedApksMap, favorites) {
+    var results by remember { mutableStateOf(emptyList<StoreApp>()) }
+    LaunchedEffect(apps, debouncedQuery, filterMode, sourceFilter, pureFossOnly, licenseFilter, sort, installedMap, cachedApksMap, favorites) {
         val q = debouncedQuery.trim()
-        val matched = apps.filter { app ->
-            val matchesQuery = q.isEmpty() || com.openfree.store.data.CatalogUtils.matchesSearch(app, q)
-            val matchesFilter = when (filterMode) {
-                "Downloaded" -> app.packageName in cachedApksMap
-                "Installed" -> app.packageName in installedMap
-                "Saved" -> app.packageName in favorites
-                else -> true
+        results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val matched = apps.filter { app ->
+                val matchesQuery = q.isEmpty() || com.openfree.store.data.CatalogUtils.matchesSearch(app, q)
+                val matchesFilter = when (filterMode) {
+                    "Downloaded" -> app.packageName in cachedApksMap
+                    "Installed" -> app.packageName in installedMap
+                    "Saved" -> app.packageName in favorites
+                    "Shizuku Apps" -> app.shizukuMode != ShizukuMode.NONE
+                    else -> true
+                }
+                val matchesSource = sourceFilter == "All" || app.sourceLabel == sourceFilter
+                val matchesPureFoss = !pureFossOnly || app.isPureFoss
+                val matchesLicense = licenseFilter == "All" || app.license == licenseFilter
+                matchesQuery && matchesFilter && matchesSource && matchesPureFoss && matchesLicense
             }
-            val matchesSource = sourceFilter == "All" || app.sourceLabel == sourceFilter
-            val matchesPureFoss = !pureFossOnly || app.isPureFoss
-            val matchesLicense = licenseFilter == "All" || app.license == licenseFilter
-            matchesQuery && matchesFilter && matchesSource && matchesPureFoss && matchesLicense
+            com.openfree.store.data.CatalogUtils.sortApps(matched, sort)
         }
-        com.openfree.store.data.CatalogUtils.sortApps(matched, sort)
     }
 
     var visibleCount by remember(debouncedQuery, filterMode, sourceFilter, pureFossOnly, licenseFilter, sort) {
@@ -212,7 +217,7 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(listOf("All", "Downloaded", "Installed", "Saved"), key = { "mode_$it" }) { mode ->
+                items(listOf("All", "Downloaded", "Installed", "Saved", "Shizuku Apps"), key = { "mode_$it" }) { mode ->
                     FilterChip(
                         selected = filterMode == mode,
                         onClick = { filterMode = mode },

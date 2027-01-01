@@ -11,6 +11,7 @@ import android.provider.Settings
 import com.openfree.store.model.ReleaseAsset
 import com.openfree.store.model.ReleaseInfo
 import com.openfree.store.model.RepoHealth
+import com.openfree.store.model.ShizukuMode
 import com.openfree.store.model.StoreApp
 import com.openfree.store.model.SubmissionCheckResult
 import com.openfree.store.model.ThemeMode
@@ -19,6 +20,8 @@ import com.openfree.store.model.UserBackupData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -86,11 +89,35 @@ object CatalogRepository {
         }
     }
 
-    private fun readLenientString(reader: android.util.JsonReader): String = when (reader.peek()) {
+    private fun readLenientString(
+        reader: android.util.JsonReader,
+        maxChars: Int = CatalogUtils.MAX_CATALOG_STRING_CHARS
+    ): String = when (reader.peek()) {
         android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> reader.nextString().trim()
+            .let { if (it.length <= maxChars) it else "" }
         android.util.JsonToken.BOOLEAN -> reader.nextBoolean().toString()
         android.util.JsonToken.NULL -> { reader.nextNull(); "" }
         else -> { reader.skipValue(); "" }
+    }
+
+    private class CatalogSizeLimitedInputStream(input: java.io.InputStream) : FilterInputStream(input) {
+        private var bytesRead = 0L
+
+        override fun read(): Int {
+            if (bytesRead >= CatalogUtils.MAX_CATALOG_BYTES) throw IOException("Catalog exceeds size limit.")
+            val value = super.read()
+            if (value >= 0) bytesRead++
+            return value
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            if (bytesRead >= CatalogUtils.MAX_CATALOG_BYTES) throw IOException("Catalog exceeds size limit.")
+            val allowed = minOf(length.toLong(), CatalogUtils.MAX_CATALOG_BYTES - bytesRead).toInt()
+            val count = super.read(buffer, offset, allowed)
+            if (count > 0) bytesRead += count
+            return count
+        }
     }
 
     private fun readLenientInt(reader: android.util.JsonReader): Int = when (reader.peek()) {
@@ -117,10 +144,15 @@ object CatalogRepository {
     fun loadCatalog(context: Context): List<StoreApp> = try {
         val apps = ArrayList<StoreApp>(7000)
         val seenPkgs = HashSet<String>(7000)
-        context.applicationContext.assets.open("catalog.json").reader(Charsets.UTF_8).buffered(32 * 1024).use { br ->
+        CatalogSizeLimitedInputStream(context.applicationContext.assets.open("catalog.json"))
+            .reader(Charsets.UTF_8).buffered(32 * 1024).use { br ->
             android.util.JsonReader(br).use { reader ->
                 reader.beginArray()
+                var recordCount = 0
                 while (reader.hasNext()) {
+                    if (++recordCount > CatalogUtils.MAX_CATALOG_APPS) {
+                        throw IOException("Catalog contains too many records.")
+                    }
                     try {
                         var name = ""
                         var pkg = ""
@@ -140,38 +172,54 @@ object CatalogRepository {
                         var statsFetchedAt = ""
                         var repoUrl = ""
                         var version = ""
+                        var signingCertSha256 = ""
                         var antiFeatures: List<String> = emptyList()
+                        var antiFeatureCount = 0
                         var screenshots: List<String> = emptyList()
+                        var screenshotCount = 0
+                        var invalidScreenshotUrl = false
+                        var invalidSigningCert = false
+                        var shizukuMode = ShizukuMode.NONE
+                        var duplicateField = false
+                        val seenFields = HashSet<String>()
 
                         reader.beginObject()
                         while (reader.hasNext()) {
                             val field = reader.nextName()
+                            if (!seenFields.add(field)) duplicateField = true
                             when (field) {
-                                "name" -> name = readLenientString(reader)
-                                "packageName" -> pkg = readLenientString(reader)
+                                "name" -> name = readLenientString(reader, CatalogUtils.MAX_CATALOG_NAME_CHARS)
+                                "packageName" -> pkg = readLenientString(reader, 255)
                                 "repo" -> repo = readLenientString(reader)
-                                "category" -> category = readLenientString(reader).ifEmpty { "Tools" }
-                                "description" -> description = readLenientString(reader)
-                                "license" -> license = readLenientString(reader).ifEmpty { "Open source" }
+                                "category" -> category = readLenientString(reader, 100).ifEmpty { "Tools" }
+                                "description" -> description = readLenientString(reader, CatalogUtils.MAX_CATALOG_DESCRIPTION_CHARS)
+                                "license" -> license = readLenientString(reader, 100).ifEmpty { "Open source" }
                                 "featured" -> featured = readLenientBoolean(reader)
-                                "color" -> color = readLenientString(reader).ifEmpty { "#7C4DFF" }
+                                "color" -> color = readLenientString(reader, 7).ifEmpty { "#7C4DFF" }
                                 "iconUrl" -> iconUrl = readLenientString(reader)
                                 "avatarUrl" -> avatarUrl = readLenientString(reader)
                                 "stars" -> stars = readLenientInt(reader).coerceAtLeast(0)
                                 "latestDownloads" -> latestDownloads = readLenientInt(reader).coerceAtLeast(0)
                                 "totalDownloads" -> totalDownloads = readLenientLong(reader).coerceAtLeast(0L)
-                                "sourceType" -> sourceType = readLenientString(reader).lowercase(java.util.Locale.ROOT).ifBlank { "github" }
+                                "sourceType" -> sourceType = readLenientString(reader, 32).lowercase(java.util.Locale.ROOT).ifBlank { "github" }
                                 "sourceUrl" -> sourceUrl = readLenientString(reader)
-                                "statsFetchedAt" -> statsFetchedAt = readLenientString(reader)
+                                "statsFetchedAt" -> statsFetchedAt = readLenientString(reader, 64)
                                 "repoUrl" -> repoUrl = readLenientString(reader)
-                                "version" -> version = readLenientString(reader)
+                                "version" -> version = readLenientString(reader, 100)
+                                "signingCertSha256" -> {
+                                    signingCertSha256 = readLenientString(reader, 128)
+                                    invalidSigningCert = signingCertSha256.isBlank() ||
+                                        CatalogUtils.parseSha256Digest(signingCertSha256).isEmpty()
+                                }
+                                "shizukuMode" -> shizukuMode = ShizukuMode.fromValue(readLenientString(reader))
                                 "antiFeatures" -> {
                                     if (reader.peek() == android.util.JsonToken.BEGIN_ARRAY) {
                                         val list = mutableListOf<String>()
                                         reader.beginArray()
                                         while (reader.hasNext()) {
-                                            val af = readLenientString(reader)
-                                            if (af.isNotEmpty()) list.add(af)
+                                            val af = readLenientString(reader, 80)
+                                            antiFeatureCount++
+                                            if (af.isNotEmpty() && list.size < 32) list.add(af)
                                         }
                                         reader.endArray()
                                         antiFeatures = if (list.isEmpty()) emptyList() else list
@@ -185,7 +233,11 @@ object CatalogRepository {
                                         reader.beginArray()
                                         while (reader.hasNext()) {
                                             val s = readLenientString(reader)
-                                            if (s.isNotEmpty()) list.add(s)
+                                            screenshotCount++
+                                            if (s.isEmpty() || !CatalogUtils.isSafeHttpsUrl(s)) {
+                                                invalidScreenshotUrl = true
+                                            }
+                                            if (s.isNotEmpty() && list.size <= CatalogUtils.MAX_SCREENSHOTS_PER_APP) list.add(s)
                                         }
                                         reader.endArray()
                                         screenshots = CatalogUtils.sanitizeScreenshotUrls(list)
@@ -199,7 +251,28 @@ object CatalogRepository {
                         reader.endObject()
 
                         val pkgKey = pkg.lowercase(java.util.Locale.ROOT)
-                        if (name.isEmpty() || pkg.isEmpty() || repo.isEmpty() || !seenPkgs.add(pkgKey)) continue
+                        if (duplicateField ||
+                            screenshotCount > CatalogUtils.MAX_SCREENSHOTS_PER_APP ||
+                            invalidScreenshotUrl ||
+                            antiFeatureCount > 32 ||
+                            invalidSigningCert ||
+                            !Regex("^#[0-9A-Fa-f]{6}$").matches(color) ||
+                            !CatalogUtils.isValidCatalogRecord(
+                                name = name,
+                                packageName = pkg,
+                                repo = repo,
+                                sourceType = sourceType,
+                                description = description,
+                                iconUrl = iconUrl,
+                                avatarUrl = avatarUrl,
+                                sourceUrl = sourceUrl,
+                                repoUrl = repoUrl,
+                                screenshots = screenshots
+                            ) || !seenPkgs.add(pkgKey)
+                        ) {
+                            android.util.Log.w("CatalogRepository", "Skipping invalid catalog record #$recordCount")
+                            continue
+                        }
                         val effectiveDl = if (totalDownloads > 0L) totalDownloads else latestDownloads.toLong()
                         val sourceLabel = when (sourceType) {
                             "fdroid" -> "F-Droid"
@@ -231,17 +304,22 @@ object CatalogRepository {
                                 version = version,
                                 antiFeatures = antiFeatures,
                                 screenshots = screenshots,
+                                shizukuMode = shizukuMode,
+                                signingCertSha256 = signingCertSha256
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let(CatalogUtils::parseSha256Digest),
                                 precomputedMetaLine = "$category • $license",
                                 precomputedStarsLabel = if (stars > 0) CatalogUtils.formatCount(stars) else "",
                                 precomputedDownloadsLabel = if (effectiveDl > 0L) CatalogUtils.formatCountLong(effectiveDl) else "",
                                 precomputedMonogram = name.take(1).uppercase(java.util.Locale.ROOT),
                                 precomputedSearchIndex = CatalogUtils.buildSearchIndex(
-                                    name, category, license, description, repo, pkg, sourceLabel
+                                    name, category, license, description, repo, pkg, sourceLabel,
+                                    shizukuMode
                                 )
                             )
                         )
                     } catch (_: Exception) {
-                        // Skip a single malformed entry without losing the whole catalog
+                        android.util.Log.w("CatalogRepository", "Skipping malformed catalog record #$recordCount")
                         try { reader.skipValue() } catch (_: Exception) {}
                     }
                 }
@@ -249,7 +327,8 @@ object CatalogRepository {
             }
         }
         apps
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        android.util.Log.e("CatalogRepository", "Could not load catalog (${e.javaClass.simpleName})")
         emptyList()
     }
 
@@ -309,7 +388,7 @@ object CatalogRepository {
     private fun httpGet(url: String, accept: String = "application/json"): String {
         var currentUrl = url
         for (hop in 0..6) {
-            if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+            if (!CatalogUtils.isSafeHttpsUrl(currentUrl)) {
                 throw IOException("Blocked non-HTTPS request URL.")
             }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -385,6 +464,7 @@ object CatalogRepository {
 
     /** Fetch real public GitHub repository metadata (stars, license, archival status, activity). */
     fun fetchRepoHealth(repo: String, forceRefresh: Boolean = false): RepoHealth {
+        if (!CatalogUtils.validateRepoSlug(repo)) throw IOException("Invalid GitHub repository slug.")
         if (!forceRefresh) {
             val cached = repoHealthCache[repo]
             if (cached != null && System.currentTimeMillis() - cached.fetchedAtMillis < REPO_CACHE_TTL_MS) {
@@ -413,6 +493,7 @@ object CatalogRepository {
 
     /** Fetch the latest GitHub release for `owner/repo` with short in-memory caching. */
     fun fetchLatestRelease(repo: String, forceRefresh: Boolean = false): ReleaseInfo {
+        if (!CatalogUtils.validateRepoSlug(repo)) throw IOException("Invalid GitHub repository slug.")
         if (!forceRefresh) {
             val cached = releaseCache[repo]
             if (cached != null && System.currentTimeMillis() - cached.fetchedAtMillis < RELEASE_CACHE_TTL_MS) {
@@ -432,8 +513,12 @@ object CatalogRepository {
             val a = assetsArr.optJSONObject(i) ?: continue
             val n = a.optString("name").trim()
             val url = a.optString("browser_download_url").trim()
-            if (n.endsWith(".apk", ignoreCase = true) && url.isNotEmpty()) {
+            if (n.endsWith(".apk", ignoreCase = true) && CatalogUtils.isSafeHttpsUrl(url)) {
                 val rawDigest = if (a.isNull("digest")) "" else a.optString("digest", "")
+                val digest = CatalogUtils.parseSha256Digest(rawDigest)
+                if (rawDigest.isNotBlank() && digest.isEmpty()) {
+                    throw IOException("GitHub release supplied an invalid APK SHA-256 digest.")
+                }
                 rawAssets += ReleaseAsset(
                     name = n,
                     downloadUrl = url,
@@ -441,7 +526,7 @@ object CatalogRepository {
                     downloadCount = a.optInt("download_count", 0),
                     score = apkScoreForDevice(n),
                     isRecommended = false,
-                    sha256 = CatalogUtils.parseSha256Digest(rawDigest)
+                    sha256 = digest
                 )
             }
         }
@@ -579,7 +664,7 @@ object CatalogRepository {
                 val url = l.optString("direct_asset_url").ifBlank { l.optString("url") }.trim()
                 val urlPath = url.substringBefore('?')
                 val name = l.optString("name").ifBlank { urlPath.substringAfterLast('/') }.trim()
-                if ((name.endsWith(".apk", ignoreCase = true) || urlPath.endsWith(".apk", ignoreCase = true)) && url.startsWith("https://", ignoreCase = true)) {
+                if ((name.endsWith(".apk", ignoreCase = true) || urlPath.endsWith(".apk", ignoreCase = true)) && CatalogUtils.isSafeHttpsUrl(url)) {
                     val finalName = if (name.endsWith(".apk", ignoreCase = true)) name else "$name.apk"
                     rawAssets += ReleaseAsset(
                         name = finalName,
@@ -601,7 +686,7 @@ object CatalogRepository {
                     body = rel.optString("description", "").trim(),
                     publishedAt = rel.optString("released_at", "").trim(),
                     pageUrl = rel.optJSONObject("_links")?.optString("self")
-                        ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        ?.takeIf(CatalogUtils::isSafeHttpsUrl)
                         ?: "https://gitlab.com/$slug/-/releases",
                     assets = scored,
                     fetchedAtMillis = System.currentTimeMillis()
@@ -627,7 +712,7 @@ object CatalogRepository {
             val a = assetsArr.optJSONObject(i) ?: continue
             val n = a.optString("name").trim()
             val url = a.optString("browser_download_url").trim()
-            if (n.endsWith(".apk", ignoreCase = true) && url.startsWith("https://", ignoreCase = true)) {
+            if (n.endsWith(".apk", ignoreCase = true) && CatalogUtils.isSafeHttpsUrl(url)) {
                 rawAssets += ReleaseAsset(
                     name = n,
                     downloadUrl = url,
@@ -646,7 +731,7 @@ object CatalogRepository {
             body = json.optString("body", "").trim(),
             publishedAt = json.optString("published_at", "").trim(),
             pageUrl = json.optString("html_url", "https://codeberg.org/$slug/releases")
-                .takeIf { it.startsWith("https://", ignoreCase = true) }
+                .takeIf(CatalogUtils::isSafeHttpsUrl)
                 ?: "https://codeberg.org/$slug/releases",
             assets = scored,
             fetchedAtMillis = System.currentTimeMillis()
@@ -655,7 +740,7 @@ object CatalogRepository {
 
     private fun fetchDirectRelease(app: StoreApp): ReleaseInfo {
         val url = app.sourceUrl.trim()
-        if (!url.startsWith("https://", ignoreCase = true)) throw IOException("No valid HTTPS download URL configured.")
+        if (!CatalogUtils.isSafeHttpsUrl(url)) throw IOException("No valid public HTTPS download URL configured.")
         val fileName = CatalogUtils.sanitizeApkFileName(url.substringAfterLast('/'), app.packageName)
         return ReleaseInfo(
             tag = app.version.ifBlank { "latest" },
@@ -708,7 +793,7 @@ object CatalogRepository {
 
     fun openUrl(context: Context, url: String): Boolean {
         val trimmed = url.trim()
-        if (!trimmed.startsWith("https://", ignoreCase = true)) return false
+        if (!CatalogUtils.isSafeHttpsUrl(trimmed)) return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
