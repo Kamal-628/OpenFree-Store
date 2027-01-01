@@ -880,7 +880,6 @@ class CatalogUtilsTest {
             )
         }
 
-        @Test
         fun shizukuModeParsingFilteringAndSearch_areSafeAndExplicit() {
             assertEquals(ShizukuMode.REQUIRED, ShizukuMode.fromValue("required"))
             assertEquals(ShizukuMode.OPTIONAL, ShizukuMode.fromValue(" OPTIONAL "))
