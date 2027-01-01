@@ -965,7 +965,7 @@ object CatalogUtils {
             repo.isBlank() || repo.length > 200 ||
             sourceUrl.length > MAX_CATALOG_URL_CHARS || repoUrl.length > MAX_CATALOG_URL_CHARS ||
             iconUrl.length > MAX_CATALOG_URL_CHARS || avatarUrl.length > MAX_CATALOG_URL_CHARS ||
-            screenshots.size > MAX_SCREENSHOTS_PER_APP ||
+            screenshots.size > 32 ||
             screenshots.any { it.length > MAX_CATALOG_URL_CHARS }
         ) return false
         val source = sourceType.lowercase(Locale.ROOT)
