@@ -31,7 +31,7 @@ object CatalogUtils {
     const val MAX_CATALOG_NAME_CHARS = 160
     const val MAX_CATALOG_DESCRIPTION_CHARS = 4_000
     const val MAX_CATALOG_URL_CHARS = 2_048
-    private const val MAX_CATALOG_BYTES = 16L * 1024 * 1024
+     const val MAX_CATALOG_BYTES = 16L * 1024 * 1024
 
     private val digitsRegex = Regex("\\d+")
     private val packageNameRegex = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
