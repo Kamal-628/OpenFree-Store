@@ -906,7 +906,7 @@ class CatalogUtilsTest {
             assertTrue(ScreenshotGesturePolicy.pagerSwipeEnabled(1.01f))
             assertFalse(ScreenshotGesturePolicy.pagerSwipeEnabled(1.02f))
         }
-        shizukuModeParsingFilteringAndSearch(); screenshotGesturePolicy_clampsIndexesAndDisablesPagerWhenZoomed(); val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }; val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
+        shizukuModeParsingFilteringAndSearch(); screenshotGesturePolicy_clampsIndexesResetsZoomAndArbitratesSwipes(); val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }; val hits = sampleApps.filter { CatalogUtils.matchesSearch(it, "wireguard f-droid security") }
         assertEquals(1, hits.size)
         assertEquals("org.example.app4200", hits.first().packageName)
         assertEquals(60, CatalogUtils.paginateWindow(sampleApps, CatalogUtils.CATALOG_PAGE_SIZE).size)
