@@ -234,7 +234,7 @@ class CatalogUtilsTest {
             val repoUrl = obj.optString("repoUrl", "")
             val srcType = obj.optString("sourceType", "github").ifBlank { "github" }
             val desc = obj.optString("description", "")
-            val srcUrl = obj.optString("sourceUrl", "")
+            val srcUrl = obj.optString("sourceUrl", ""); println("CHECKREC " + name + " | " + pkg + " | " + repo + " | " + srcType + " | desc=" + desc.length + " | icon=" + obj.optString("iconUrl","") + " | avatar=" + obj.optString("avatarUrl","") + " | src=" + srcUrl + " | repoUrl=" + repoUrl)
             assertTrue(
                 "Unsafe or invalid catalog record: $name ($pkg)",
                 CatalogUtils.isValidCatalogRecord(
