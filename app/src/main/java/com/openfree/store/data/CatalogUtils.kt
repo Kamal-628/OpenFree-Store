@@ -27,10 +27,10 @@ import java.util.Locale
 object CatalogUtils {
     private const val MAX_HISTORY_ENTRIES = 25
     const val MAX_CATALOG_APPS = 10_000
-    const val MAX_CATALOG_STRING_CHARS = 8_192
-    const val MAX_CATALOG_NAME_CHARS = 160
-    const val MAX_CATALOG_DESCRIPTION_CHARS = 4_000
-    const val MAX_CATALOG_URL_CHARS = 2_048
+    const val MAX_CATALOG_STRING_CHARS = 32_768
+    const val MAX_CATALOG_NAME_CHARS = 256
+    const val MAX_CATALOG_DESCRIPTION_CHARS = 20_000
+    const val MAX_CATALOG_URL_CHARS = 4_096
      const val MAX_CATALOG_BYTES = 16L * 1024 * 1024
 
     private val digitsRegex = Regex("\\d+")
