@@ -35,6 +35,7 @@ import com.openfree.store.model.CachedApkInfo
 import com.openfree.store.model.CuratedCollection
 import com.openfree.store.model.DownloadState
 import com.openfree.store.model.StoreApp
+import com.openfree.store.model.ShizukuMode
 import com.openfree.store.model.UpdateState
 import com.openfree.store.ui.components.*
 import com.openfree.store.ui.theme.LocalOpenFreeColors
@@ -83,6 +84,8 @@ fun HomeScreen(
     val collectionCounts = remember(appsByPkg, collections) {
         collections.associate { col -> col.id to col.packageNames.count { it in appsByPkg } }
     }
+    val shizukuApps = remember(apps) { CatalogUtils.filterShizukuApps(apps) }
+    var shizukuModeFilter by remember { mutableStateOf("All") }
     val collectionStars = remember(appsByPkg, collections) {
         collections.associate { col -> col.id to col.packageNames.sumOf { appsByPkg[it]?.stars ?: 0 } }
     }
@@ -94,12 +97,13 @@ fun HomeScreen(
             if (cachedApksMap.isNotEmpty()) add("Downloaded")
             if (favorites.isNotEmpty()) add("Saved")
             if (installedMap.isNotEmpty()) add("Installed")
+            add("Shizuku Apps")
             addAll(baseCategories)
         }
     }
     val effectiveCategory = if (category in chipItems) category else "All"
 
-    val filtered = remember(apps, effectiveCategory, activeCollection, favorites, installedMap, cachedApksMap, sort) {
+    val filtered = remember(apps, effectiveCategory, activeCollection, favorites, installedMap, cachedApksMap, sort, shizukuModeFilter) {
         val base = if (activeCollection != null) {
             val allowed = activeCollection!!.packageNames.toSet()
             apps.filter { it.packageName in allowed }
@@ -109,6 +113,11 @@ fun HomeScreen(
                 "Downloaded" -> apps.filter { it.packageName in cachedApksMap }
                 "Saved" -> apps.filter { it.packageName in favorites }
                 "Installed" -> apps.filter { it.packageName in installedMap }
+                "Shizuku Apps" -> shizukuApps.filter {
+                    shizukuModeFilter == "All" ||
+                        (shizukuModeFilter == "Required" && it.shizukuMode == ShizukuMode.REQUIRED) ||
+                        (shizukuModeFilter == "Optional" && it.shizukuMode == ShizukuMode.OPTIONAL)
+                }
                 else -> apps.filter { it.category == effectiveCategory }
             }
         }
@@ -116,7 +125,7 @@ fun HomeScreen(
     }
 
     // Windowed pagination keeps LazyColumn light across the full catalog while keeping true counts/search/sort
-    var visibleCount by remember(effectiveCategory, activeCollection, sort) {
+    var visibleCount by remember(effectiveCategory, activeCollection, sort, shizukuModeFilter) {
         mutableIntStateOf(CatalogUtils.CATALOG_PAGE_SIZE)
     }
     val pagedApps = remember(filtered, visibleCount) {
@@ -136,7 +145,7 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val isScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
 
-    LaunchedEffect(effectiveCategory, activeCollection, sort) {
+    LaunchedEffect(effectiveCategory, activeCollection, sort, shizukuModeFilter) {
         if (listState.firstVisibleItemIndex > 12) {
             listState.scrollToItem(0)
         }
@@ -432,6 +441,42 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "shizuku_collection") {
+                    val isSelected = activeCollection == null && effectiveCategory == "Shizuku Apps"
+                    Surface(
+                        onClick = {
+                            activeCollection = null
+                            shizukuModeFilter = "All"
+                            onCategory("Shizuku Apps")
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        border = if (isSelected) BorderStroke(2.dp, Color.White) else null,
+                        color = Color.Transparent,
+                        modifier = Modifier.width(220.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(Brush.linearGradient(listOf(Color(0xFF315B9A), Color(0xFF4A3B8C))))
+                                .padding(16.dp)
+                        ) {
+                            PillBadge(
+                                text = "${shizukuApps.size} apps",
+                                containerColor = Color.White.copy(alpha = 0.22f),
+                                contentColor = Color.White
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text("Shizuku Apps", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "Apps with documented Shizuku support; requirements vary by app.",
+                                color = Color.White.copy(alpha = 0.88f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 items(collections, key = { it.id }) { col ->
                     val isSelected = activeCollection?.id == col.id
                     val count = collectionCounts[col.id] ?: 0
@@ -660,6 +705,26 @@ fun HomeScreen(
             }
         }
 
+        if (effectiveCategory == "Shizuku Apps" && activeCollection == null) {
+            item(key = "shizuku_mode_filters") {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("All", "Required", "Optional").forEach { mode ->
+                        FilterChip(
+                            selected = shizukuModeFilter == mode,
+                            onClick = { shizukuModeFilter = mode },
+                            label = { Text(mode) },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Active Collection Banner / List Header
         item {
             Spacer(Modifier.height(4.dp))
@@ -668,9 +733,14 @@ fun HomeScreen(
                     "All" -> "All apps"
                     "Saved" -> "Saved apps"
                     "Installed" -> "Installed apps"
+                    "Shizuku Apps" -> "Shizuku Apps"
                     else -> effectiveCategory
                 },
-                subtitle = activeCollection?.subtitle ?: "${filtered.size} ${if (filtered.size == 1) "app" else "apps"}",
+                subtitle = activeCollection?.subtitle ?: if (effectiveCategory == "Shizuku Apps") {
+                    "${filtered.size} apps • Community metadata; not a safety certification"
+                } else {
+                    "${filtered.size} ${if (filtered.size == 1) "app" else "apps"}"
+                },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (activeCollection != null) {

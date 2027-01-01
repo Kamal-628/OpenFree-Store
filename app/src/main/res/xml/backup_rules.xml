@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="cache" path="." />
+    <exclude domain="code_cache" path="." />
+    <exclude domain="file" path="apks/" />
+    <exclude domain="sharedpref" path="openfree_apk_cache.xml" />
+</full-backup-content>

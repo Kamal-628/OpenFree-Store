@@ -1,0 +1,1622 @@
+{
+  "generatedAt": "2027-01-01T02:50:06Z",
+  "catalogCountBefore": 6019,
+  "catalogCountAfter": 6022,
+  "newCatalogEntries": 3,
+  "newlyAddedShizukuApps": 2,
+  "newlyTaggedExistingEntries": 25,
+  "shizukuRequired": 6,
+  "shizukuOptional": 21,
+  "shizukuCollectionTotal": 27,
+  "catalogSourceBreakdown": {
+    "codeberg": 17,
+    "fdroid": 4185,
+    "github": 1242,
+    "izzyondroid": 578
+  },
+  "screenshotCoverage": {
+    "appsWithScreenshots": 17,
+    "totalApps": 27
+  },
+  "bannedTermHitsAmongIncluded": [],
+  "included": [
+    {
+      "name": "Hail",
+      "packageName": "com.aistra.hail",
+      "repo": "aistra0528/Hail",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 5,
+          "text": "<uses-sdk tools:overrideLibrary=\"rikka.shizuku.api, com.rosan.dhizuku.api\"/>",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/AndroidManifest.xml#L5"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 88,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/AndroidManifest.xml#L88"
+        },
+        {
+          "path": "app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt",
+          "line": 15,
+          "text": "import moe.shizuku.server.IShizukuService",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt#L15"
+        },
+        {
+          "path": "app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt",
+          "line": 17,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt#L17"
+        },
+        {
+          "path": "app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt",
+          "line": 18,
+          "text": "import rikka.shizuku.ShizukuBinderWrapper",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt#L18"
+        },
+        {
+          "path": "app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt",
+          "line": 19,
+          "text": "import rikka.shizuku.SystemServiceHelper",
+          "url": "https://github.com/aistra0528/Hail/blob/main/app/src/main/kotlin/com/aistra/hail/utils/HShizuku.kt#L19"
+        }
+      ],
+      "catalogStars": 8006,
+      "catalogLatestDownloads": 135486,
+      "iconUrl": "https://f-droid.org/repo/com.aistra.hail/en-US/icon_u7CvMjol4AxutWwPnkgLTgF6bDaYPwlp576Xa283b0M=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/com.aistra.hail/en-US/phoneScreenshots/1.png",
+        "https://f-droid.org/repo/com.aistra.hail/en-US/phoneScreenshots/2.png",
+        "https://f-droid.org/repo/com.aistra.hail/en-US/phoneScreenshots/3.png",
+        "https://f-droid.org/repo/com.aistra.hail/en-US/phoneScreenshots/4.png"
+      ],
+      "repoUrl": "https://github.com/aistra0528/Hail"
+    },
+    {
+      "name": "ShizuCallRecorder",
+      "packageName": "com.kitsumed.shizucallrecorder",
+      "repo": "kitsumed/ShizuCallRecorder",
+      "mode": "required",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 13,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/AndroidManifest.xml#L13"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 145,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/AndroidManifest.xml#L145"
+        },
+        {
+          "path": "app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt",
+          "line": 29,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt#L29"
+        },
+        {
+          "path": "app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt",
+          "line": 30,
+          "text": "import rikka.shizuku.ShizukuProvider",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt#L30"
+        },
+        {
+          "path": "app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt",
+          "line": 165,
+          "text": "val action = \"moe.shizuku.privileged.api.START\"",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt#L165"
+        },
+        {
+          "path": "app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt",
+          "line": 195,
+          "text": "val action = \"moe.shizuku.privileged.api.STOP\"",
+          "url": "https://github.com/kitsumed/ShizuCallRecorder/blob/main/app/src/main/java/com/kitsumed/shizucallrecorder/integrations/shizuku/ShizukuConnectionManager.kt#L195"
+        }
+      ],
+      "catalogStars": 2487,
+      "catalogLatestDownloads": 10844,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/phoneScreenshots/1.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/phoneScreenshots/2.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/phoneScreenshots/3.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/phoneScreenshots/4.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.kitsumed.shizucallrecorder/en-US/phoneScreenshots/5.png"
+      ],
+      "repoUrl": "https://github.com/kitsumed/ShizuCallRecorder"
+    },
+    {
+      "name": "Essentials",
+      "packageName": "com.sameerasw.essentials",
+      "repo": "sameerasw/essentials",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 51,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/AndroidManifest.xml#L51"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 52,
+          "text": "<uses-permission android:name=\"moe.shizuku.privileged.api.permission.BIND_SHIZUKU_SERVICE\" />",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/AndroidManifest.xml#L52"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 827,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/AndroidManifest.xml#L827"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 835,
+          "text": "android:name=\"moe.shizuku.api.SystemServiceHelper$Receiver\"",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/AndroidManifest.xml#L835"
+        },
+        {
+          "path": "app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuPermissionHelper.kt",
+          "line": 14,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuPermissionHelper.kt#L14"
+        },
+        {
+          "path": "app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuPermissionHelper.kt",
+          "line": 31,
+          "text": "context.checkSelfPermission(\"moe.shizuku.privileged.api.permission.BIND_SHIZUKU_SERVICE\") ==",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuPermissionHelper.kt#L31"
+        },
+        {
+          "path": "app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuProcessHelper.kt",
+          "line": 12,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/java/com/sameerasw/essentials/shizuku/ShizukuProcessHelper.kt#L12"
+        },
+        {
+          "path": "app/src/main/java/com/sameerasw/essentials/utils/security/ShizukuUtils.kt",
+          "line": 17,
+          "text": "import moe.shizuku.server.IShizukuService",
+          "url": "https://github.com/sameerasw/essentials/blob/main/app/src/main/java/com/sameerasw/essentials/utils/security/ShizukuUtils.kt#L17"
+        }
+      ],
+      "catalogStars": 4419,
+      "catalogLatestDownloads": 7558,
+      "iconUrl": "https://avatars.githubusercontent.com/u/68902530?u=995b7ecc85486b9093d90b00fb5a232020e61553&v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/sameerasw/essentials"
+    },
+    {
+      "name": "Expressive Cutout",
+      "packageName": "com.ekoehler.expressivecutout",
+      "repo": "EvanKoe/expressive-cutout",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 22,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/EvanKoe/expressive-cutout/blob/dev/app/src/main/AndroidManifest.xml#L22"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 32,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/EvanKoe/expressive-cutout/blob/dev/app/src/main/AndroidManifest.xml#L32"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 61,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/EvanKoe/expressive-cutout/blob/dev/app/src/main/AndroidManifest.xml#L61"
+        },
+        {
+          "path": "app/src/main/java/com/ekoehler/expressivecutout/system/ShizukuState.kt",
+          "line": 9,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/EvanKoe/expressive-cutout/blob/dev/app/src/main/java/com/ekoehler/expressivecutout/system/ShizukuState.kt#L9"
+        },
+        {
+          "path": "app/src/main/java/com/ekoehler/expressivecutout/system/ShizukuState.kt",
+          "line": 15,
+          "text": "private val MANAGER_PACKAGES = listOf(\"moe.shizuku.privileged.api\", \"com.hamondev.shevery\")",
+          "url": "https://github.com/EvanKoe/expressive-cutout/blob/dev/app/src/main/java/com/ekoehler/expressivecutout/system/ShizukuState.kt#L15"
+        }
+      ],
+      "catalogStars": 347,
+      "catalogLatestDownloads": 4597,
+      "iconUrl": "https://avatars.githubusercontent.com/u/72010109?u=bdf8a9736f0cfd4af4d23a2d231ba76b890b0dcf&v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/EvanKoe/expressive-cutout"
+    },
+    {
+      "name": "ColorBlendr",
+      "packageName": "com.drdisagree.colorblendr",
+      "repo": "Mahmud0808/ColorBlendr",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 178,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/AndroidManifest.xml#L178"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/provider/ShizukuConnectionProvider.kt",
+          "line": 19,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/provider/ShizukuConnectionProvider.kt#L19"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/service/LegacyShizukuConnection.kt",
+          "line": 8,
+          "text": "import moe.shizuku.server.IShizukuService",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/service/LegacyShizukuConnection.kt#L8"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/service/LegacyShizukuConnection.kt",
+          "line": 10,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/service/LegacyShizukuConnection.kt#L10"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt",
+          "line": 11,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt#L11"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt",
+          "line": 12,
+          "text": "import rikka.shizuku.Shizuku.OnRequestPermissionResultListener",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt#L12"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt",
+          "line": 13,
+          "text": "import rikka.shizuku.Shizuku.UserServiceArgs",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt#L13"
+        },
+        {
+          "path": "app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt",
+          "line": 14,
+          "text": "import rikka.shizuku.ShizukuProvider",
+          "url": "https://github.com/Mahmud0808/ColorBlendr/blob/master/app/src/main/java/com/drdisagree/colorblendr/utils/shizuku/ShizukuUtil.kt#L14"
+        }
+      ],
+      "catalogStars": 2756,
+      "catalogLatestDownloads": 28142,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/com.drdisagree.colorblendr/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/com.drdisagree.colorblendr/en-US/phoneScreenshots/1.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.drdisagree.colorblendr/en-US/phoneScreenshots/2.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.drdisagree.colorblendr/en-US/phoneScreenshots/3.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.drdisagree.colorblendr/en-US/phoneScreenshots/4.png"
+      ],
+      "repoUrl": "https://github.com/Mahmud0808/ColorBlendr"
+    },
+    {
+      "name": "Adaptive Theme",
+      "packageName": "dev.lexip.hecate",
+      "repo": "xLexip/Adaptive-Theme",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 18,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/xLexip/Adaptive-Theme/blob/main/app/src/main/AndroidManifest.xml#L18"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 72,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/xLexip/Adaptive-Theme/blob/main/app/src/main/AndroidManifest.xml#L72"
+        },
+        {
+          "path": "app/src/main/kotlin/dev/lexip/hecate/util/shizuku/ShizukuAvailability.kt",
+          "line": 13,
+          "text": "\"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/xLexip/Adaptive-Theme/blob/main/app/src/main/kotlin/dev/lexip/hecate/util/shizuku/ShizukuAvailability.kt#L13"
+        },
+        {
+          "path": "app/src/main/kotlin/dev/lexip/hecate/util/shizuku/ShizukuManager.kt",
+          "line": 12,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/xLexip/Adaptive-Theme/blob/main/app/src/main/kotlin/dev/lexip/hecate/util/shizuku/ShizukuManager.kt#L12"
+        }
+      ],
+      "catalogStars": 358,
+      "catalogLatestDownloads": 4629,
+      "iconUrl": "https://f-droid.org/repo/dev.lexip.hecate/en-US/icon_Gvjlwz4BNJ_-aFoSQptogrA5cpp3wCjqq1aeyBrtLxY=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/01.png",
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/02.png",
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/03.png",
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/04.png",
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/05.png",
+        "https://f-droid.org/repo/dev.lexip.hecate/en-US/phoneScreenshots/06.png"
+      ],
+      "repoUrl": "https://github.com/xLexip/Adaptive-Theme"
+    },
+    {
+      "name": "AutoDND",
+      "packageName": "moe.dic1911.autodnd",
+      "repo": "im030/android_AutoDND",
+      "mode": "required",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle",
+          "line": 37,
+          "text": "implementation \"dev.rikka.shizuku:api:$shizuku_version\"",
+          "url": "https://github.com/im030/android_AutoDND/blob/master/app/build.gradle#L37"
+        },
+        {
+          "path": "app/build.gradle",
+          "line": 38,
+          "text": "implementation \"dev.rikka.shizuku:provider:$shizuku_version\"",
+          "url": "https://github.com/im030/android_AutoDND/blob/master/app/build.gradle#L38"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 54,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/im030/android_AutoDND/blob/master/app/src/main/AndroidManifest.xml#L54"
+        }
+      ],
+      "catalogStars": 106,
+      "catalogLatestDownloads": 2216,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/moe.dic1911.autodnd/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/moe.dic1911.autodnd/en-US/phoneScreenshots/1.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/moe.dic1911.autodnd/en-US/phoneScreenshots/2.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/moe.dic1911.autodnd/en-US/phoneScreenshots/3.jpg"
+      ],
+      "repoUrl": "https://github.com/im030/android_AutoDND"
+    },
+    {
+      "name": "Taskbar",
+      "packageName": "com.farmerbb.taskbar",
+      "repo": "farmerbb/Taskbar",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle",
+          "line": 159,
+          "text": "implementation \"dev.rikka.shizuku:api:$SHIZUKU_VERSION\"",
+          "url": "https://github.com/farmerbb/Taskbar/blob/master/app/build.gradle#L159"
+        },
+        {
+          "path": "app/build.gradle",
+          "line": 160,
+          "text": "implementation \"dev.rikka.shizuku:provider:$SHIZUKU_VERSION\"",
+          "url": "https://github.com/farmerbb/Taskbar/blob/master/app/build.gradle#L160"
+        },
+        {
+          "path": "app/src/playstore/AndroidManifest.xml",
+          "line": 57,
+          "text": "tools:overrideLibrary=\"rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl\"/>",
+          "url": "https://github.com/farmerbb/Taskbar/blob/master/app/src/playstore/AndroidManifest.xml#L57"
+        },
+        {
+          "path": "app/src/playstore/AndroidManifest.xml",
+          "line": 654,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/farmerbb/Taskbar/blob/master/app/src/playstore/AndroidManifest.xml#L654"
+        }
+      ],
+      "catalogStars": 1351,
+      "catalogLatestDownloads": 25999,
+      "iconUrl": "https://avatars.githubusercontent.com/u/6822476?v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/farmerbb/Taskbar"
+    },
+    {
+      "name": "Activity Manager",
+      "packageName": "com.activitymanager",
+      "repo": "sdex/ActivityManager",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 6,
+          "text": "<uses-sdk tools:overrideLibrary=\"rikka.shizuku.api, rikka.shizuku.provider\" />",
+          "url": "https://github.com/sdex/ActivityManager/blob/main/app/src/main/AndroidManifest.xml#L6"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 223,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/sdex/ActivityManager/blob/main/app/src/main/AndroidManifest.xml#L223"
+        },
+        {
+          "path": "app/src/main/java/com/sdex/activityrunner/app/launcher/ShizukuRunner.kt",
+          "line": 6,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/sdex/ActivityManager/blob/main/app/src/main/java/com/sdex/activityrunner/app/launcher/ShizukuRunner.kt#L6"
+        },
+        {
+          "path": "app/src/main/java/com/sdex/activityrunner/onboarding/DefaultShizukuSetupChecker.kt",
+          "line": 37,
+          "text": "const val SHIZUKU_PACKAGE = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/sdex/ActivityManager/blob/main/app/src/main/java/com/sdex/activityrunner/onboarding/DefaultShizukuSetupChecker.kt#L37"
+        },
+        {
+          "path": "app/src/main/java/com/sdex/activityrunner/onboarding/ShizukuOnboardingActivity.kt",
+          "line": 113,
+          "text": "private const val SHIZUKU_PACKAGE = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/sdex/ActivityManager/blob/main/app/src/main/java/com/sdex/activityrunner/onboarding/ShizukuOnboardingActivity.kt#L113"
+        }
+      ],
+      "catalogStars": 1476,
+      "catalogLatestDownloads": 1473,
+      "iconUrl": "https://f-droid.org/repo/com.activitymanager/en-US/icon_L4mZGIs6T8XSw_YBg-yj9F8GCtPT-EPg72RWrKGJESs=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/1_apps_list.png",
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/2_activities_list.png",
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/3_create_shortcut.png",
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/4_pick_shortcut_icon.png",
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/5_intent_builder.png",
+        "https://f-droid.org/repo/com.activitymanager/en-US/phoneScreenshots/6_manifest_viewer.png"
+      ],
+      "repoUrl": "https://github.com/sdex/ActivityManager"
+    },
+    {
+      "name": "DSU Sideloader",
+      "packageName": "vegabobo.dsusideloader",
+      "repo": "VegaBobo/DSU-Sideloader",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle.kts",
+          "line": 153,
+          "text": "implementation(\"dev.rikka.shizuku:api:_\")",
+          "url": "https://github.com/VegaBobo/DSU-Sideloader/blob/master/app/build.gradle.kts#L153"
+        },
+        {
+          "path": "app/build.gradle.kts",
+          "line": 154,
+          "text": "implementation(\"dev.rikka.shizuku:provider:_\")",
+          "url": "https://github.com/VegaBobo/DSU-Sideloader/blob/master/app/build.gradle.kts#L154"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 39,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/VegaBobo/DSU-Sideloader/blob/master/app/src/main/AndroidManifest.xml#L39"
+        },
+        {
+          "path": "hidden-api-stub/build.gradle.kts",
+          "line": 19,
+          "text": "implementation(\"dev.rikka.shizuku:api:_\")",
+          "url": "https://github.com/VegaBobo/DSU-Sideloader/blob/master/hidden-api-stub/build.gradle.kts#L19"
+        },
+        {
+          "path": "hidden-api-stub/build.gradle.kts",
+          "line": 20,
+          "text": "implementation(\"dev.rikka.shizuku:provider:_\")",
+          "url": "https://github.com/VegaBobo/DSU-Sideloader/blob/master/hidden-api-stub/build.gradle.kts#L20"
+        }
+      ],
+      "catalogStars": 2433,
+      "catalogLatestDownloads": 529416,
+      "iconUrl": "https://f-droid.org/repo/vegabobo.dsusideloader/en-US/icon_IhO015XbtV26V0A64Bc6CR9RO7gvkPIrL6Gqvox6zxU=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/vegabobo.dsusideloader/en-US/phoneScreenshots/1.png",
+        "https://f-droid.org/repo/vegabobo.dsusideloader/en-US/phoneScreenshots/2.png"
+      ],
+      "repoUrl": "https://github.com/VegaBobo/DSU-Sideloader"
+    },
+    {
+      "name": "LibChecker",
+      "packageName": "com.absinthe.libchecker",
+      "repo": "LibChecker/LibChecker",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 183,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/LibChecker/LibChecker/blob/master/app/src/main/AndroidManifest.xml#L183"
+        },
+        {
+          "path": "app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt",
+          "line": 11,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/LibChecker/LibChecker/blob/master/app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt#L11"
+        },
+        {
+          "path": "app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt",
+          "line": 12,
+          "text": "import rikka.shizuku.ShizukuBinderWrapper",
+          "url": "https://github.com/LibChecker/LibChecker/blob/master/app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt#L12"
+        },
+        {
+          "path": "app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt",
+          "line": 13,
+          "text": "import rikka.shizuku.ShizukuProvider",
+          "url": "https://github.com/LibChecker/LibChecker/blob/master/app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt#L13"
+        },
+        {
+          "path": "app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt",
+          "line": 14,
+          "text": "import rikka.shizuku.SystemServiceHelper",
+          "url": "https://github.com/LibChecker/LibChecker/blob/master/app/src/main/kotlin/com/absinthe/libchecker/utils/ShizukuManager.kt#L14"
+        }
+      ],
+      "catalogStars": 7464,
+      "catalogLatestDownloads": 13036,
+      "iconUrl": "https://f-droid.org/repo/com.absinthe.libchecker/en-US/icon_1XBWwrUgYnF6QQtZEqtXUZqSr0mGhzC9ZvlCVb_Xv8A=.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/01.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/02.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/03.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/04.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/05.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.absinthe.libchecker/en-US/phoneScreenshots/06.jpg"
+      ],
+      "repoUrl": "https://github.com/LibChecker/LibChecker"
+    },
+    {
+      "name": "WADBS",
+      "packageName": "com.smoothie.wirelessDebuggingSwitch",
+      "repo": "Smooth-E/wireless-adb-switch",
+      "mode": "required",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle",
+          "line": 43,
+          "text": "implementation \"dev.rikka.shizuku:api:13.1.5\"",
+          "url": "https://github.com/Smooth-E/wireless-adb-switch/blob/main/app/build.gradle#L43"
+        },
+        {
+          "path": "app/build.gradle",
+          "line": 44,
+          "text": "implementation \"dev.rikka.shizuku:provider:13.1.5\"",
+          "url": "https://github.com/Smooth-E/wireless-adb-switch/blob/main/app/build.gradle#L44"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 52,
+          "text": "<provider android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/Smooth-E/wireless-adb-switch/blob/main/app/src/main/AndroidManifest.xml#L52"
+        },
+        {
+          "path": "app/src/main/java/moe/smoothie/wadbs/ShizukuUtilities.kt",
+          "line": 10,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/Smooth-E/wireless-adb-switch/blob/main/app/src/main/java/moe/smoothie/wadbs/ShizukuUtilities.kt#L10"
+        }
+      ],
+      "catalogStars": 703,
+      "catalogLatestDownloads": 710,
+      "iconUrl": "https://f-droid.org/repo/com.smoothie.wirelessDebuggingSwitch/en-US/icon_7lL0FcbvqwAiYS2W1F3Vhyq717zp2rmGHDXPdEw-N0U=.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/01.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/02.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/03.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/04.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/05.png",
+        "https://apt.izzysoft.de/fdroid/repo/com.smoothie.wirelessDebuggingSwitch/en-US/phoneScreenshots/06.png"
+      ],
+      "repoUrl": "https://github.com/Smooth-E/wireless-adb-switch"
+    },
+    {
+      "name": "OwnDroid",
+      "packageName": "com.bintianqi.owndroid",
+      "repo": "BinTianqi/OwnDroid",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 157,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/BinTianqi/OwnDroid/blob/master/app/src/main/AndroidManifest.xml#L157"
+        }
+      ],
+      "catalogStars": 1618,
+      "catalogLatestDownloads": 15115,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/com.bintianqi.owndroid/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/com.bintianqi.owndroid/en-US/phoneScreenshots/1.jpg"
+      ],
+      "repoUrl": "https://github.com/BinTianqi/OwnDroid"
+    },
+    {
+      "name": "Dextop",
+      "packageName": "moe.n4tsu.dextop",
+      "repo": "NarYuki/Dextop",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "android/app/build.gradle.kts",
+          "line": 196,
+          "text": "implementation(\"dev.rikka.shizuku:api:13.1.5\")",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/build.gradle.kts#L196"
+        },
+        {
+          "path": "android/app/build.gradle.kts",
+          "line": 197,
+          "text": "implementation(\"dev.rikka.shizuku:provider:13.1.5\")",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/build.gradle.kts#L197"
+        },
+        {
+          "path": "android/app/src/main/AndroidManifest.xml",
+          "line": 4,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/src/main/AndroidManifest.xml#L4"
+        },
+        {
+          "path": "android/app/src/main/AndroidManifest.xml",
+          "line": 5,
+          "text": "<package android:name=\"moe.shizuku.manager\" />",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/src/main/AndroidManifest.xml#L5"
+        },
+        {
+          "path": "android/app/src/main/AndroidManifest.xml",
+          "line": 30,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/src/main/AndroidManifest.xml#L30"
+        },
+        {
+          "path": "android/app/src/main/AndroidManifest.xml",
+          "line": 66,
+          "text": "<meta-data android:name=\"moe.shizuku.client.V3_SUPPORT\" android:value=\"true\" />",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/src/main/AndroidManifest.xml#L66"
+        },
+        {
+          "path": "android/app/src/main/AndroidManifest.xml",
+          "line": 71,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/NarYuki/Dextop/blob/main/android/app/src/main/AndroidManifest.xml#L71"
+        }
+      ],
+      "catalogStars": 1425,
+      "catalogLatestDownloads": 8537,
+      "iconUrl": "https://avatars.githubusercontent.com/u/119187792?u=13f1ab0754d70733a58d60bbd3d2faa9a4fae8ea&v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/NarYuki/Dextop"
+    },
+    {
+      "name": "SecondScreen",
+      "packageName": "com.farmerbb.secondscreen.free",
+      "repo": "farmerbb/SecondScreen",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle",
+          "line": 106,
+          "text": "implementation \"dev.rikka.shizuku:api:$shizuku_version\"",
+          "url": "https://github.com/farmerbb/SecondScreen/blob/master/app/build.gradle#L106"
+        },
+        {
+          "path": "app/build.gradle",
+          "line": 107,
+          "text": "implementation \"dev.rikka.shizuku:provider:$shizuku_version\"",
+          "url": "https://github.com/farmerbb/SecondScreen/blob/master/app/build.gradle#L107"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 56,
+          "text": "tools:overrideLibrary=\"rikka.shizuku.provider,rikka.shizuku.api,rikka.shizuku.shared,rikka.shizuku.aidl\"/>",
+          "url": "https://github.com/farmerbb/SecondScreen/blob/master/app/src/main/AndroidManifest.xml#L56"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 380,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/farmerbb/SecondScreen/blob/master/app/src/main/AndroidManifest.xml#L380"
+        }
+      ],
+      "catalogStars": 538,
+      "catalogLatestDownloads": 12028,
+      "iconUrl": "https://avatars.githubusercontent.com/u/6822476?v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/farmerbb/SecondScreen"
+    },
+    {
+      "name": "InstallerX revived",
+      "packageName": "com.rosan.installer.x.revived",
+      "repo": "wxxsfxyzm/InstallerX-Revived",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle.kts",
+          "line": 260,
+          "text": "implementation(libs.rikka.shizuku.api)",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/build.gradle.kts#L260"
+        },
+        {
+          "path": "app/build.gradle.kts",
+          "line": 261,
+          "text": "implementation(libs.rikka.shizuku.provider)",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/build.gradle.kts#L261"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 49,
+          "text": "rikka.shizuku.api,",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/AndroidManifest.xml#L49"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 50,
+          "text": "rikka.shizuku.provider,",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/AndroidManifest.xml#L50"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 51,
+          "text": "rikka.shizuku.shared,",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/AndroidManifest.xml#L51"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 52,
+          "text": "rikka.shizuku.aidl,",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/AndroidManifest.xml#L52"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 207,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/AndroidManifest.xml#L207"
+        },
+        {
+          "path": "app/src/main/java/com/rosan/installer/data/engine/executor/appinstaller/ShizukuAppInstallerRepoImpl.kt",
+          "line": 12,
+          "text": "import rikka.shizuku.ShizukuBinderWrapper",
+          "url": "https://github.com/wxxsfxyzm/InstallerX-Revived/blob/main/app/src/main/java/com/rosan/installer/data/engine/executor/appinstaller/ShizukuAppInstallerRepoImpl.kt#L12"
+        }
+      ],
+      "catalogStars": 8409,
+      "catalogLatestDownloads": 115232,
+      "iconUrl": "https://avatars.githubusercontent.com/u/65166044?u=01c221fcc47de2af3d2182031167e2ed74bd7d3a&v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/wxxsfxyzm/InstallerX-Revived"
+    },
+    {
+      "name": "Install with Options",
+      "packageName": "dev.zwander.installwithoptions",
+      "repo": "zacharee/InstallWithOptions",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 54,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/zacharee/InstallWithOptions/blob/main/app/src/main/AndroidManifest.xml#L54"
+        },
+        {
+          "path": "app/src/main/java/dev/zwander/installwithoptions/util/ShizukuRootAdapter.kt",
+          "line": 23,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/zacharee/InstallWithOptions/blob/main/app/src/main/java/dev/zwander/installwithoptions/util/ShizukuRootAdapter.kt#L23"
+        },
+        {
+          "path": "app/src/main/java/dev/zwander/installwithoptions/util/ShizukuUtils.kt",
+          "line": 14,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/zacharee/InstallWithOptions/blob/main/app/src/main/java/dev/zwander/installwithoptions/util/ShizukuUtils.kt#L14"
+        },
+        {
+          "path": "app/src/main/java/dev/zwander/installwithoptions/util/ShizukuUtils.kt",
+          "line": 15,
+          "text": "import rikka.shizuku.ShizukuProvider",
+          "url": "https://github.com/zacharee/InstallWithOptions/blob/main/app/src/main/java/dev/zwander/installwithoptions/util/ShizukuUtils.kt#L15"
+        }
+      ],
+      "catalogStars": 3642,
+      "catalogLatestDownloads": 393210,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/phoneScreenshots/01.png",
+        "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/phoneScreenshots/02.png",
+        "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/phoneScreenshots/03.png",
+        "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/phoneScreenshots/04.png",
+        "https://apt.izzysoft.de/fdroid/repo/dev.zwander.installwithoptions/en-US/phoneScreenshots/05.png"
+      ],
+      "repoUrl": "https://github.com/zacharee/InstallWithOptions"
+    },
+    {
+      "name": "LinkSheet",
+      "packageName": "fe.linksheet",
+      "repo": "LinkSheet/LinkSheet",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle.kts",
+          "line": 419,
+          "text": "implementation(\"dev.rikka.shizuku:api:_\")",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/app/build.gradle.kts#L419"
+        },
+        {
+          "path": "app/build.gradle.kts",
+          "line": 420,
+          "text": "implementation(\"dev.rikka.shizuku:provider:_\")",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/app/build.gradle.kts#L420"
+        },
+        {
+          "path": "features/shizuku/build.gradle.kts",
+          "line": 89,
+          "text": "implementation(\"dev.rikka.shizuku:api:_\")",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/build.gradle.kts#L89"
+        },
+        {
+          "path": "features/shizuku/build.gradle.kts",
+          "line": 90,
+          "text": "implementation(\"dev.rikka.shizuku:provider:_\")",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/build.gradle.kts#L90"
+        },
+        {
+          "path": "features/shizuku/src/main/AndroidManifest.xml",
+          "line": 4,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\"/>",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/src/main/AndroidManifest.xml#L4"
+        },
+        {
+          "path": "features/shizuku/src/main/AndroidManifest.xml",
+          "line": 5,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API\"/>",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/src/main/AndroidManifest.xml#L5"
+        },
+        {
+          "path": "features/shizuku/src/main/AndroidManifest.xml",
+          "line": 6,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.Manager\"/>",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/src/main/AndroidManifest.xml#L6"
+        },
+        {
+          "path": "features/shizuku/src/main/AndroidManifest.xml",
+          "line": 10,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/LinkSheet/LinkSheet/blob/master/features/shizuku/src/main/AndroidManifest.xml#L10"
+        }
+      ],
+      "catalogStars": 2231,
+      "catalogLatestDownloads": 31475,
+      "iconUrl": "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/icon.png",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot1.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot2.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot3.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot4.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot5.jpg",
+        "https://apt.izzysoft.de/fdroid/repo/fe.linksheet/en-US/phoneScreenshots/screenshot6.jpg"
+      ],
+      "repoUrl": "https://github.com/LinkSheet/LinkSheet"
+    },
+    {
+      "name": "AppVolMgr",
+      "packageName": "moe.chensi.volume",
+      "repo": "yume-chan/VolumeManager",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 6,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/yume-chan/VolumeManager/blob/main/app/src/main/AndroidManifest.xml#L6"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 79,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/yume-chan/VolumeManager/blob/main/app/src/main/AndroidManifest.xml#L79"
+        }
+      ],
+      "catalogStars": 653,
+      "catalogLatestDownloads": 7010,
+      "iconUrl": "https://avatars.githubusercontent.com/u/1330321?u=45b89bcdffa179684baa0d80b5e312788d961bb2&v=4",
+      "screenshots": [
+        "https://apt.izzysoft.de/fdroid/repo/moe.chensi.volume/en-US/phoneScreenshots/screenshot.png"
+      ],
+      "repoUrl": "https://github.com/yume-chan/VolumeManager"
+    },
+    {
+      "name": "Airplane Scheduler App",
+      "packageName": "io.github.probecat.airplanescheduler",
+      "repo": "probecat/airplane-scheduler-app",
+      "mode": "required",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 11,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/AndroidManifest.xml#L11"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 14,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/AndroidManifest.xml#L14"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 27,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/AndroidManifest.xml#L27"
+        },
+        {
+          "path": "app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuStatus.kt",
+          "line": 8,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuStatus.kt#L8"
+        },
+        {
+          "path": "app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuStatus.kt",
+          "line": 12,
+          "text": "const val SHIZUKU_PACKAGE = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuStatus.kt#L12"
+        },
+        {
+          "path": "app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcher.kt",
+          "line": 18,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/main/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcher.kt#L18"
+        },
+        {
+          "path": "app/src/test/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcherTest.kt",
+          "line": 16,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/test/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcherTest.kt#L16"
+        },
+        {
+          "path": "app/src/test/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcherTest.kt",
+          "line": 60,
+          "text": "val launcher = ComponentName(ShizukuStatus.SHIZUKU_PACKAGE, \"moe.shizuku.manager.MainActivity\")",
+          "url": "https://github.com/probecat/airplane-scheduler-app/blob/main/app/src/test/java/io/github/probecat/airplanescheduler/system/ShizukuSwitcherTest.kt#L60"
+        }
+      ],
+      "catalogStars": 18,
+      "catalogLatestDownloads": 254,
+      "iconUrl": "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/icon.png",
+      "screenshots": [
+        "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/phoneScreenshots/1.png",
+        "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/phoneScreenshots/2.png",
+        "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/phoneScreenshots/3.png",
+        "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/phoneScreenshots/4.png",
+        "https://f-droid.org/repo/io.github.probecat.airplanescheduler/en-US/phoneScreenshots/5.png"
+      ],
+      "repoUrl": "https://github.com/probecat/airplane-scheduler-app"
+    },
+    {
+      "name": "Argus",
+      "packageName": "dev.argus",
+      "repo": "JackRushante/argus",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "core-shizuku/src/main/AndroidManifest.xml",
+          "line": 4,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/AndroidManifest.xml#L4"
+        },
+        {
+          "path": "core-shizuku/src/main/AndroidManifest.xml",
+          "line": 7,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/AndroidManifest.xml#L7"
+        },
+        {
+          "path": "core-shizuku/src/main/AndroidManifest.xml",
+          "line": 12,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/AndroidManifest.xml#L12"
+        },
+        {
+          "path": "core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt",
+          "line": 13,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt#L13"
+        },
+        {
+          "path": "core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt",
+          "line": 97,
+          "text": "// già in `dev.rikka.shizuku:api`, e `ShizukuProvider` lo inizializza da sé alla creazione:",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt#L97"
+        },
+        {
+          "path": "core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt",
+          "line": 153,
+          "text": "const val MANAGER_PACKAGE = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/JackRushante/argus/blob/master/core-shizuku/src/main/kotlin/dev/argus/shizuku/ShizukuGateway.kt#L153"
+        }
+      ],
+      "catalogStars": 57,
+      "catalogLatestDownloads": 118,
+      "iconUrl": "https://f-droid.org/repo/dev.argus/en-US/icon_k3GG2X78W-zE003t6yQWouKDPjL6P4Xxzdm6Fys_7ao=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/01-chat.png",
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/02-lista.png",
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/03-dettaglio.png",
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/04-log.png",
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/05-sistema.png",
+        "https://f-droid.org/repo/dev.argus/it/phoneScreenshots/06-onboarding.png"
+      ],
+      "repoUrl": "https://github.com/JackRushante/argus"
+    },
+    {
+      "name": "IMD - It's My Device (supercharged fork of Geto)",
+      "packageName": "com.soul_99.suIMD",
+      "repo": "soul-99/SU_IMD",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "domain/framework/src/main/kotlin/com/android/geto/domain/framework/ShizukuWrapper.kt",
+          "line": 124,
+          "text": "const val DEFAULT_SHIZUKU_PACKAGE_NAME = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/domain/framework/src/main/kotlin/com/android/geto/domain/framework/ShizukuWrapper.kt#L124"
+        },
+        {
+          "path": "domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt",
+          "line": 37,
+          "text": "const val THEDJCHI_ACTION = \"moe.shizuku.privileged.api.START\"",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt#L37"
+        },
+        {
+          "path": "domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt",
+          "line": 40,
+          "text": "const val SHEVERY_ACTION = \"moe.shizuku.manager.action.START_SERVER\"",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt#L40"
+        },
+        {
+          "path": "domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt",
+          "line": 50,
+          "text": "const val SHIZUKU_PACKAGE = \"moe.shizuku.privileged.api\"",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/domain/model/src/main/kotlin/com/android/geto/domain/model/ShizukuForkDefaults.kt#L50"
+        },
+        {
+          "path": "framework/shizuku/src/main/AndroidManifest.xml",
+          "line": 16,
+          "text": "<package android:name=\"moe.shizuku.privileged.api\" />",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/framework/shizuku/src/main/AndroidManifest.xml#L16"
+        },
+        {
+          "path": "framework/shizuku/src/main/AndroidManifest.xml",
+          "line": 27,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/framework/shizuku/src/main/AndroidManifest.xml#L27"
+        },
+        {
+          "path": "framework/shizuku/src/main/kotlin/com/android/geto/framework/shizuku/ShizukuPermission.kt",
+          "line": 25,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/soul-99/SU_IMD/blob/main/framework/shizuku/src/main/kotlin/com/android/geto/framework/shizuku/ShizukuPermission.kt#L25"
+        }
+      ],
+      "catalogStars": 657,
+      "catalogLatestDownloads": 13882,
+      "iconUrl": "https://f-droid.org/repo/com.soul_99.suIMD/en-US/icon_dAbW9L9G20yeY4AKsKnDmkTo3syEwZJkcS-mcsKkQ1I=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/01_poster.png",
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/02_settings_manager.png",
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/03_qs_toggles.png",
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/04_favourites.png",
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/05_add_shortcut.png",
+        "https://f-droid.org/repo/com.soul_99.suIMD/en-US/phoneScreenshots/06_notification.png"
+      ],
+      "repoUrl": "https://github.com/soul-99/SU_IMD"
+    },
+    {
+      "name": "VFlow",
+      "packageName": "com.chaomixian.vflow",
+      "repo": "ChaoMixian/vFlow",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle.kts",
+          "line": 212,
+          "text": "implementation(\"dev.rikka.shizuku:api:13.1.5\")",
+          "url": "https://github.com/ChaoMixian/vFlow/blob/master/app/build.gradle.kts#L212"
+        },
+        {
+          "path": "app/build.gradle.kts",
+          "line": 213,
+          "text": "implementation(\"dev.rikka.shizuku:provider:13.1.5\")",
+          "url": "https://github.com/ChaoMixian/vFlow/blob/master/app/build.gradle.kts#L213"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 61,
+          "text": "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />",
+          "url": "https://github.com/ChaoMixian/vFlow/blob/master/app/src/main/AndroidManifest.xml#L61"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 337,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/ChaoMixian/vFlow/blob/master/app/src/main/AndroidManifest.xml#L337"
+        }
+      ],
+      "catalogStars": 1391,
+      "catalogLatestDownloads": 806,
+      "iconUrl": "https://avatars.githubusercontent.com/u/149247415?u=a4f9a61c51cef173faf94c035b78dfcc7557714c&v=4",
+      "screenshots": [],
+      "repoUrl": "https://github.com/ChaoMixian/vFlow"
+    },
+    {
+      "name": "CatShare",
+      "packageName": "moe.reimu.catshare",
+      "repo": "kmod-midori/CatShare",
+      "mode": "optional",
+      "shizukuEvidence": [
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 133,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/kmod-midori/CatShare/blob/main/app/src/main/AndroidManifest.xml#L133"
+        },
+        {
+          "path": "app/src/main/java/moe/reimu/catshare/utils/ShizukuUtils.kt",
+          "line": 15,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/kmod-midori/CatShare/blob/main/app/src/main/java/moe/reimu/catshare/utils/ShizukuUtils.kt#L15"
+        }
+      ],
+      "catalogStars": 802,
+      "catalogLatestDownloads": 5196,
+      "iconUrl": "https://f-droid.org/repo/moe.reimu.catshare/en-US/icon_fUFdDlAoMN7C2aQCI3j7kYcUmvh2p0-2OW0oEzQLQmM=.png",
+      "screenshots": [],
+      "repoUrl": "https://github.com/kmod-midori/CatShare"
+    },
+    {
+      "name": "ShizuWall",
+      "packageName": "com.arslan.shizuwall",
+      "repo": "AhmetCanArslan/ShizuWall",
+      "mode": "required",
+      "shizukuEvidence": [
+        {
+          "path": "app/build.gradle.kts",
+          "line": 105,
+          "text": "implementation (\"dev.rikka.shizuku:api:$shizuku_version\")",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/build.gradle.kts#L105"
+        },
+        {
+          "path": "app/build.gradle.kts",
+          "line": 106,
+          "text": "implementation (\"dev.rikka.shizuku:provider:$shizuku_version\")",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/build.gradle.kts#L106"
+        },
+        {
+          "path": "app/src/main/AndroidManifest.xml",
+          "line": 101,
+          "text": "android:name=\"rikka.shizuku.ShizukuProvider\"",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/AndroidManifest.xml#L101"
+        },
+        {
+          "path": "app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuShellExecutor.kt",
+          "line": 7,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuShellExecutor.kt#L7"
+        },
+        {
+          "path": "app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuShellExecutor.kt",
+          "line": 8,
+          "text": "import rikka.shizuku.ShizukuRemoteProcess",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuShellExecutor.kt#L8"
+        },
+        {
+          "path": "app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuUserServiceManager.kt",
+          "line": 14,
+          "text": "import rikka.shizuku.Shizuku",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/java/com/arslan/shizuwall/shizuku/ShizukuUserServiceManager.kt#L14"
+        },
+        {
+          "path": "app/src/main/java/com/arslan/shizuwall/utils/ShizukuPackageResolver.kt",
+          "line": 13,
+          "text": "\"moe.shizuku.manager.permission.API_V23\",",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/java/com/arslan/shizuwall/utils/ShizukuPackageResolver.kt#L13"
+        },
+        {
+          "path": "app/src/main/java/com/arslan/shizuwall/utils/ShizukuPackageResolver.kt",
+          "line": 14,
+          "text": "\"moe.shizuku.api.v3.permission.SHIZUKU\",",
+          "url": "https://github.com/AhmetCanArslan/ShizuWall/blob/main/app/src/main/java/com/arslan/shizuwall/utils/ShizukuPackageResolver.kt#L14"
+        }
+      ],
+      "catalogStars": 2718,
+      "catalogLatestDownloads": 17146,
+      "iconUrl": "https://f-droid.org/repo/com.arslan.shizuwall/en-US/icon_bdge3hq1qJXtWFm1kMPmYgD8Ipfp1Jv7iHGjF3kHQx0=.png",
+      "screenshots": [
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/1.png",
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/10.png",
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/11.png",
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/12.png",
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/13.png",
+        "https://f-droid.org/repo/com.arslan.shizuwall/en-US/phoneScreenshots/14.png"
+      ],
+      "repoUrl": "https://github.com/AhmetCanArslan/ShizuWall"
+    },
+    {
+      "name": "Canta",
+      "packageName": "io.github.samolego.canta",
+      "repo": "samolego/Canta",
+      "mode": "optional",
+      "evidence": "Existing catalog entry; upstream source checked during this run.",
+      "repoUrl": "https://github.com/samolego/Canta"
+    },
+    {
+      "name": "ShizuTools",
+      "packageName": "com.legendsayantan.adbtools",
+      "repo": "legendsayantan/ShizuTools",
+      "mode": "required",
+      "evidence": "Existing catalog entry; upstream source checked during this run.",
+      "repoUrl": "https://github.com/legendsayantan/ShizuTools"
+    },
+    {
+      "name": "Shizuku",
+      "packageName": "moe.shizuku.privileged.api",
+      "repo": "RikkaApps/Shizuku",
+      "mode": "none",
+      "evidence": "Existing catalog entry; upstream source checked during this run.",
+      "repoUrl": "https://github.com/RikkaApps/Shizuku"
+    }
+  ],
+  "excluded": [
+    {
+      "repo": "HmnDev-Tech/shevery",
+      "reason": "Shizuku implementation/fork; it provides the service rather than consuming Shizuku."
+    },
+    {
+      "repo": "cr1437/Shizako",
+      "reason": "Shizuku-compatible service implementation/fork, not a client app."
+    },
+    {
+      "repo": "iamr0s/Dhizuku",
+      "reason": "Dhizuku-only device-owner API; Dhizuku support is not Shizuku support."
+    },
+    {
+      "source": "GitHub repository search and awesome-shizuku leads",
+      "leadCount": 1466,
+      "reason": "Not screened to the complete inclusion bar in this run; excluded rather than inferred compliant."
+    }
+  ],
+  "statsSample": [
+    {
+      "packageName": "com.rosan.installer.x.revived",
+      "repo": "wxxsfxyzm/InstallerX-Revived",
+      "catalogStars": 8409,
+      "observedStars": 8409,
+      "catalogLatestDownloads": 115232,
+      "observedLatestApkDownloads": 115232,
+      "observedRelease": "26.09",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/wxxsfxyzm/InstallerX-Revived"
+    },
+    {
+      "packageName": "com.aistra.hail",
+      "repo": "aistra0528/Hail",
+      "catalogStars": 8006,
+      "observedStars": 8006,
+      "catalogLatestDownloads": 135486,
+      "observedLatestApkDownloads": 135486,
+      "observedRelease": "v1.11.0",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/aistra0528/Hail"
+    },
+    {
+      "packageName": "com.absinthe.libchecker",
+      "repo": "LibChecker/LibChecker",
+      "catalogStars": 7464,
+      "observedStars": 7464,
+      "catalogLatestDownloads": 13036,
+      "observedLatestApkDownloads": 13039,
+      "observedRelease": "2.5.5.1",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/LibChecker/LibChecker"
+    },
+    {
+      "packageName": "com.sameerasw.essentials",
+      "repo": "sameerasw/essentials",
+      "catalogStars": 4419,
+      "observedStars": 4419,
+      "catalogLatestDownloads": 7558,
+      "observedLatestApkDownloads": 7558,
+      "observedRelease": "v23.3",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/sameerasw/essentials"
+    },
+    {
+      "packageName": "dev.zwander.installwithoptions",
+      "repo": "zacharee/InstallWithOptions",
+      "catalogStars": 3642,
+      "observedStars": 3642,
+      "catalogLatestDownloads": 393210,
+      "observedLatestApkDownloads": 393210,
+      "observedRelease": "0.9.2",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/zacharee/InstallWithOptions"
+    },
+    {
+      "packageName": "com.drdisagree.colorblendr",
+      "repo": "Mahmud0808/ColorBlendr",
+      "catalogStars": 2756,
+      "observedStars": 2756,
+      "catalogLatestDownloads": 28142,
+      "observedLatestApkDownloads": 28142,
+      "observedRelease": "v3.1.3",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/Mahmud0808/ColorBlendr"
+    },
+    {
+      "packageName": "com.arslan.shizuwall",
+      "repo": "AhmetCanArslan/ShizuWall",
+      "catalogStars": 2718,
+      "observedStars": 2718,
+      "catalogLatestDownloads": 17146,
+      "observedLatestApkDownloads": 17149,
+      "observedRelease": "v4.7.2",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/AhmetCanArslan/ShizuWall"
+    },
+    {
+      "packageName": "com.kitsumed.shizucallrecorder",
+      "repo": "kitsumed/ShizuCallRecorder",
+      "catalogStars": 2487,
+      "observedStars": 2487,
+      "catalogLatestDownloads": 10844,
+      "observedLatestApkDownloads": 10845,
+      "observedRelease": "v2.1.0",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/kitsumed/ShizuCallRecorder"
+    },
+    {
+      "packageName": "vegabobo.dsusideloader",
+      "repo": "VegaBobo/DSU-Sideloader",
+      "catalogStars": 2433,
+      "observedStars": 2433,
+      "catalogLatestDownloads": 529416,
+      "observedLatestApkDownloads": 529416,
+      "observedRelease": "2.03",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/VegaBobo/DSU-Sideloader"
+    },
+    {
+      "packageName": "fe.linksheet",
+      "repo": "LinkSheet/LinkSheet",
+      "catalogStars": 2231,
+      "observedStars": 2231,
+      "catalogLatestDownloads": 31475,
+      "observedLatestApkDownloads": 31475,
+      "observedRelease": "0.0.33",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/LinkSheet/LinkSheet"
+    },
+    {
+      "packageName": "com.bintianqi.owndroid",
+      "repo": "BinTianqi/OwnDroid",
+      "catalogStars": 1618,
+      "observedStars": 1618,
+      "catalogLatestDownloads": 15115,
+      "observedLatestApkDownloads": 0,
+      "observedRelease": "v8.5",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/BinTianqi/OwnDroid"
+    },
+    {
+      "packageName": "com.activitymanager",
+      "repo": "sdex/ActivityManager",
+      "catalogStars": 1476,
+      "observedStars": 1476,
+      "catalogLatestDownloads": 1473,
+      "observedLatestApkDownloads": 1475,
+      "observedRelease": "5.6.1",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/sdex/ActivityManager"
+    },
+    {
+      "packageName": "moe.n4tsu.dextop",
+      "repo": "NarYuki/Dextop",
+      "catalogStars": 1425,
+      "observedStars": 1425,
+      "catalogLatestDownloads": 8537,
+      "observedLatestApkDownloads": 8538,
+      "observedRelease": "v2.0.0",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/NarYuki/Dextop"
+    },
+    {
+      "packageName": "com.chaomixian.vflow",
+      "repo": "ChaoMixian/vFlow",
+      "catalogStars": 1391,
+      "observedStars": 1391,
+      "catalogLatestDownloads": 806,
+      "observedLatestApkDownloads": 807,
+      "observedRelease": "v1.5.5",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/ChaoMixian/vFlow"
+    },
+    {
+      "packageName": "com.farmerbb.taskbar",
+      "repo": "farmerbb/Taskbar",
+      "catalogStars": 1351,
+      "observedStars": 1351,
+      "catalogLatestDownloads": 25999,
+      "observedLatestApkDownloads": 25999,
+      "observedRelease": "207",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/farmerbb/Taskbar"
+    },
+    {
+      "packageName": "moe.reimu.catshare",
+      "repo": "kmod-midori/CatShare",
+      "catalogStars": 802,
+      "observedStars": 802,
+      "catalogLatestDownloads": 5196,
+      "observedLatestApkDownloads": 5196,
+      "observedRelease": "v1.6",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/kmod-midori/CatShare"
+    },
+    {
+      "packageName": "com.smoothie.wirelessDebuggingSwitch",
+      "repo": "Smooth-E/wireless-adb-switch",
+      "catalogStars": 703,
+      "observedStars": 703,
+      "catalogLatestDownloads": 710,
+      "observedLatestApkDownloads": 711,
+      "observedRelease": "v1.3.1",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/Smooth-E/wireless-adb-switch"
+    },
+    {
+      "packageName": "com.soul_99.suIMD",
+      "repo": "soul-99/SU_IMD",
+      "catalogStars": 657,
+      "observedStars": 657,
+      "catalogLatestDownloads": 13882,
+      "observedLatestApkDownloads": 13883,
+      "observedRelease": "v3",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/soul-99/SU_IMD"
+    },
+    {
+      "packageName": "moe.chensi.volume",
+      "repo": "yume-chan/VolumeManager",
+      "catalogStars": 653,
+      "observedStars": 653,
+      "catalogLatestDownloads": 7010,
+      "observedLatestApkDownloads": 7010,
+      "observedRelease": "v0.3",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/yume-chan/VolumeManager"
+    },
+    {
+      "packageName": "com.farmerbb.secondscreen.free",
+      "repo": "farmerbb/SecondScreen",
+      "catalogStars": 538,
+      "observedStars": 538,
+      "catalogLatestDownloads": 12028,
+      "observedLatestApkDownloads": 12028,
+      "observedRelease": "186",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/farmerbb/SecondScreen"
+    },
+    {
+      "packageName": "dev.lexip.hecate",
+      "repo": "xLexip/Adaptive-Theme",
+      "catalogStars": 358,
+      "observedStars": 358,
+      "catalogLatestDownloads": 4629,
+      "observedLatestApkDownloads": 4629,
+      "observedRelease": "v2.6.0",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/xLexip/Adaptive-Theme"
+    },
+    {
+      "packageName": "com.ekoehler.expressivecutout",
+      "repo": "EvanKoe/expressive-cutout",
+      "catalogStars": 347,
+      "observedStars": 347,
+      "catalogLatestDownloads": 4597,
+      "observedLatestApkDownloads": 4597,
+      "observedRelease": "0.4.2-beta",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/EvanKoe/expressive-cutout"
+    },
+    {
+      "packageName": "moe.dic1911.autodnd",
+      "repo": "im030/android_AutoDND",
+      "catalogStars": 106,
+      "observedStars": 106,
+      "catalogLatestDownloads": 2216,
+      "observedLatestApkDownloads": 2216,
+      "observedRelease": "3.3",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/im030/android_AutoDND"
+    },
+    {
+      "packageName": "dev.argus",
+      "repo": "JackRushante/argus",
+      "catalogStars": 57,
+      "observedStars": 57,
+      "catalogLatestDownloads": 118,
+      "observedLatestApkDownloads": 118,
+      "observedRelease": "v0.8.3",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/JackRushante/argus"
+    },
+    {
+      "packageName": "io.github.probecat.airplanescheduler",
+      "repo": "probecat/airplane-scheduler-app",
+      "catalogStars": 18,
+      "observedStars": 18,
+      "catalogLatestDownloads": 254,
+      "observedLatestApkDownloads": 254,
+      "observedRelease": "v4.1.1",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/probecat/airplane-scheduler-app"
+    },
+    {
+      "packageName": "io.github.samolego.canta",
+      "repo": "samolego/Canta",
+      "catalogStars": 9017,
+      "observedStars": 9017,
+      "catalogLatestDownloads": 24026,
+      "observedLatestApkDownloads": 24026,
+      "observedRelease": "v4.3.1",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/samolego/Canta"
+    },
+    {
+      "packageName": "com.legendsayantan.adbtools",
+      "repo": "legendsayantan/ShizuTools",
+      "catalogStars": 2769,
+      "observedStars": 2769,
+      "catalogLatestDownloads": 229216,
+      "observedLatestApkDownloads": 229217,
+      "observedRelease": "v1.4.6",
+      "starsMatch": true,
+      "latestDownloadsMatch": false,
+      "source": "https://github.com/legendsayantan/ShizuTools"
+    },
+    {
+      "packageName": "moe.shizuku.privileged.api",
+      "repo": "RikkaApps/Shizuku",
+      "catalogStars": 38484,
+      "observedStars": 38484,
+      "catalogLatestDownloads": 4723863,
+      "observedLatestApkDownloads": 4723863,
+      "observedRelease": "v13.6.0",
+      "starsMatch": true,
+      "latestDownloadsMatch": true,
+      "source": "https://github.com/RikkaApps/Shizuku"
+    }
+  ],
+  "limitations": [
+    "F-Droid and IzzyOnDroid index-v2 matching depends on live source access; their per-app evidence is not inferred when source access fails.",
+    "Repository search is lead discovery only. Each included app still requires a public repo, SPDX license, stable APK, applicationId, first-party icon, and source-level Shizuku evidence.",
+    "A zero download count is retained as unknown by the app UI; it is not represented as a fabricated count."
+  ]
+}

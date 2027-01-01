@@ -156,9 +156,9 @@ object AppIconLoader {
 
     private fun candidateUrls(app: StoreApp): List<String> = buildList(2) {
         val primary = app.iconUrl.trim()
-        if (primary.startsWith("https://", ignoreCase = true)) add(primary)
+        if (CatalogUtils.isSafeHttpsUrl(primary)) add(primary)
         val avatar = app.avatarUrl.trim()
-        if (avatar.startsWith("https://", ignoreCase = true) && avatar != primary) {
+        if (CatalogUtils.isSafeHttpsUrl(avatar) && avatar != primary) {
             add(avatar)
         } else if (isEmpty() && app.isGithubHostedRepo) {
             val owner = app.repo.substringBefore('/').trim()
@@ -274,7 +274,7 @@ object AppIconLoader {
         var currentUrl = urlString
         var redirects = 0
         while (redirects <= 4) {
-            if (!currentUrl.startsWith("https://", ignoreCase = true)) return null
+            if (!CatalogUtils.isSafeHttpsUrl(currentUrl)) return null
             val conn = try {
                 (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"

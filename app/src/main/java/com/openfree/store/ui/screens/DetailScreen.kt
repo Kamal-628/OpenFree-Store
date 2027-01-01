@@ -77,6 +77,7 @@ fun DetailScreen(
         externalDownloadState ?: localDownloadState
     }
     val similarApps = remember(app.packageName, allApps) { CatalogUtils.findSimilarApps(app, allApps, limit = 6) }
+    val shizukuListing = remember(allApps) { allApps.firstOrNull { it.packageName == "moe.shizuku.privileged.api" } }
     val fetchGen = remember(app.releaseCacheKey) { java.util.concurrent.atomic.AtomicInteger(0) }
     val scrollState = remember(app.packageName) { androidx.compose.foundation.ScrollState(0) }
 
@@ -264,6 +265,24 @@ fun DetailScreen(
         }
 
         Column(modifier = Modifier.padding(16.dp)) {
+            if (app.shizukuMode != com.openfree.store.model.ShizukuMode.NONE) {
+                val requiresShizuku = app.shizukuMode == com.openfree.store.model.ShizukuMode.REQUIRED
+                StatusBanner(
+                    icon = Icons.Default.AdminPanelSettings,
+                    title = if (requiresShizuku) "Requires Shizuku" else "Enhanced with Shizuku",
+                    subtitle = if (requiresShizuku) {
+                        "This app needs Shizuku access for its privileged features. Review the upstream project before granting access."
+                    } else {
+                        "Shizuku enables additional privileged features; the app may offer other operating modes too."
+                    },
+                    tint = colors.accent,
+                    containerColor = colors.accent.copy(alpha = 0.12f),
+                    actionLabel = if (shizukuListing != null) "View Shizuku" else null,
+                    onAction = shizukuListing?.let { listing -> { onOpenApp(listing) } }
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             // F-Droid Anti-Feature Disclosure (honest labeling, never hidden)
             if (app.antiFeatures.isNotEmpty()) {
                 val labels = app.antiFeatures.joinToString(" • ") { CatalogUtils.antiFeatureLabel(it) }

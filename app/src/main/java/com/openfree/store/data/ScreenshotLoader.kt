@@ -101,7 +101,7 @@ object ScreenshotLoader {
         onLoaded: (Bitmap?) -> Unit
     ) {
         val cleanUrl = url.trim()
-        if (!cleanUrl.startsWith("https://", ignoreCase = true) || cancelled.get()) {
+        if (!CatalogUtils.isSafeHttpsUrl(cleanUrl) || cancelled.get()) {
             onLoaded(null)
             return
         }
@@ -201,7 +201,7 @@ object ScreenshotLoader {
     private fun downloadBytes(urlString: String): ByteArray? {
         var currentUrl = urlString
         for (hop in 0..4) {
-            if (!currentUrl.startsWith("https://", ignoreCase = true)) return null
+            if (!CatalogUtils.isSafeHttpsUrl(currentUrl)) return null
             val conn = try {
                 (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"

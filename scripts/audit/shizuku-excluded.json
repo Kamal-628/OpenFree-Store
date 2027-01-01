@@ -1,0 +1,19 @@
+[
+  {
+    "repo": "HmnDev-Tech/shevery",
+    "reason": "Shizuku implementation/fork; it provides the service rather than consuming Shizuku."
+  },
+  {
+    "repo": "cr1437/Shizako",
+    "reason": "Shizuku-compatible service implementation/fork, not a client app."
+  },
+  {
+    "repo": "iamr0s/Dhizuku",
+    "reason": "Dhizuku-only device-owner API; Dhizuku support is not Shizuku support."
+  },
+  {
+    "source": "GitHub repository search and awesome-shizuku leads",
+    "leadCount": 1466,
+    "reason": "Not screened to the complete inclusion bar in this run; excluded rather than inferred compliant."
+  }
+]
